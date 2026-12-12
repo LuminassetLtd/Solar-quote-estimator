@@ -1,0 +1,323 @@
+"use client";
+
+import {
+  createQuote,
+  type AddressRecord,
+  type Quote,
+  type SolarInsightsEnvelope,
+} from "@luminasset/estimator-core";
+import { useEffect, useMemo, useState } from "react";
+import { RoofDiagram } from "./RoofDiagram";
+import { RoofMap } from "./RoofMap";
+import { HelpDialog } from "./HelpDialog";
+import { Shell } from "./Shell";
+import { AnalysingStep } from "./steps/AnalysingStep";
+import { EstimateStep } from "./steps/EstimateStep";
+import { QuoteCheckForm, SaveCard, SurveyForm, Thanks } from "./steps/Forms";
+import { PinStep } from "./steps/PinStep";
+import { RoofStep } from "./steps/RoofStep";
+import { StartStep } from "./steps/StartStep";
+
+type Step = "start" | "pin" | "analysing" | "roof" | "estimate" | "survey" | "check" | "thanks";
+
+const HERO_PIN = { latitude: 51.43598, longitude: 0.02155 };
+
+interface AddressSearchResponse {
+  addresses?: AddressRecord[];
+  normalisedPostcode?: string | null;
+  error?: { message?: string };
+}
+
+export function QuoteFlow() {
+  const [step, setStep] = useState<Step>("start");
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [addresses, setAddresses] = useState<AddressRecord[]>([]);
+  const [address, setAddress] = useState<AddressRecord | null>(null);
+  const [pin, setPin] = useState(HERO_PIN);
+  const [envelope, setEnvelope] = useState<SolarInsightsEnvelope | null>(null);
+  const [insightsError, setInsightsError] = useState<string | null>(null);
+  const [usageKwh, setUsageKwh] = useState(3700);
+  const [panelCount, setPanelCount] = useState<number | null>(null);
+  const [includeBattery, setIncludeBattery] = useState(true);
+  const [batteryOnly, setBatteryOnly] = useState(false);
+  const [bedrooms, setBedrooms] = useState(3);
+  const [batteryKwh, setBatteryKwh] = useState<number | null>(null);
+  const [smartOffPeak, setSmartOffPeak] = useState(false);
+  const [showUnused, setShowUnused] = useState(false);
+  const [saveDismissed, setSaveDismissed] = useState(false);
+  const [saveForced, setSaveForced] = useState(false);
+  const [saveReady, setSaveReady] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [thanksKind, setThanksKind] = useState<"site-survey" | "quote-check">("site-survey");
+
+  const quote = useMemo<Quote | null>(() => {
+    if (!envelope && !batteryOnly) return null;
+    try {
+      return createQuote({
+        insights: envelope?.insights,
+        annualUsageKwh: usageKwh,
+        ...(panelCount !== null ? { panelCount } : {}),
+        includeBattery: batteryOnly || includeBattery,
+        batteryOnly,
+        ...(batteryOnly ? { bedrooms } : {}),
+        ...(batteryKwh !== null ? { batteryKwh } : {}),
+        smartOffPeak,
+      });
+    } catch {
+      return null;
+    }
+  }, [batteryKwh, batteryOnly, bedrooms, envelope, includeBattery, panelCount, smartOffPeak, usageKwh]);
+
+  useEffect(() => {
+    if (step !== "estimate") {
+      setSaveReady(false);
+      return;
+    }
+    const id = window.setTimeout(() => setSaveReady(true), 1400);
+    return () => window.clearTimeout(id);
+  }, [step]);
+
+  useEffect(() => {
+    if (!helpOpen) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setHelpOpen(false);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [helpOpen]);
+
+  async function search(query: string) {
+    setSearching(true);
+    setSearchError(null);
+    try {
+      const response = await fetch("/api/addresses/search", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ query }),
+      });
+      const json = (await response.json()) as AddressSearchResponse;
+      const found = json.addresses ?? [];
+      setAddresses(found);
+      if (!response.ok) {
+        setSearchError(json.error?.message ?? "Address search didn't respond. Please try again.");
+      } else if (found.length === 0) {
+        setSearchError(
+          json.normalisedPostcode
+            ? `We don't have ${json.normalisedPostcode} in the demo set. Try SE12 0QA, ME14 4HH or ME14 5DY.`
+            : "Enter a UK postcode, for example SE12 0QA.",
+        );
+      }
+    } catch {
+      setSearchError("Address search didn't respond. Please try again.");
+    } finally {
+      setSearching(false);
+    }
+  }
+
+  function choose(next: AddressRecord) {
+    setAddress(next);
+    setPin({ latitude: next.latitude, longitude: next.longitude });
+    setEnvelope(null);
+    setInsightsError(null);
+    setUsageKwh(next.suggestedAnnualUsageKwh);
+    setBedrooms(next.bedrooms);
+    setPanelCount(null);
+    setBatteryKwh(null);
+    setBatteryOnly(false);
+    setIncludeBattery(true);
+    setShowUnused(false);
+    setStep("pin");
+  }
+
+  async function confirmRoof() {
+    if (!address) return;
+    setStep("analysing");
+    setInsightsError(null);
+    const started = performance.now();
+    try {
+      const response = await fetch("/api/solar/insights", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          latitude: pin.latitude,
+          longitude: pin.longitude,
+          propertyId: address.id,
+        }),
+      });
+      const json = (await response.json()) as SolarInsightsEnvelope & { error?: { message?: string } };
+      if (!response.ok) {
+        throw new Error(json.error?.message ?? "We couldn't read this roof.");
+      }
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const wait = Math.max(0, (reduced ? 350 : 2400) - (performance.now() - started));
+      await new Promise((resolve) => window.setTimeout(resolve, wait));
+      setEnvelope(json);
+      setStep("roof");
+    } catch (error) {
+      setInsightsError(error instanceof Error ? error.message : "We couldn't read this roof.");
+      setStep("pin");
+    }
+  }
+
+  function restart() {
+    setStep("start");
+    setAddresses([]);
+    setAddress(null);
+    setPin(HERO_PIN);
+    setEnvelope(null);
+    setBatteryOnly(false);
+    setPanelCount(null);
+    setBatteryKwh(null);
+    setSaveDismissed(false);
+    setSaveForced(false);
+  }
+
+  const showSave = step === "estimate" && (saveForced || (saveReady && !saveDismissed));
+  const mapCenter = step === "start" ? HERO_PIN : pin;
+  const interactive = step === "pin";
+  const panels = step === "roof" || step === "estimate" ? (batteryOnly ? [] : (quote?.roof?.panels ?? [])) : [];
+
+  return (
+    <>
+      <Shell
+        onHelp={() => setHelpOpen(true)}
+        mapFirst={step !== "start"}
+        map={
+          <RoofMap
+            center={mapCenter}
+            interactive={interactive}
+            onCenterChange={setPin}
+            panels={panels}
+            showCrosshair={step === "start" || step === "pin" || step === "analysing"}
+            caption={
+              step === "pin"
+                ? "Drag the map. Keep the crosshair on the roof."
+                : step === "start"
+                  ? "Next, you'll pin your own roof."
+                  : undefined
+            }
+            overlay={
+              quote?.roof && (step === "roof" || (step === "estimate" && !batteryOnly)) ? (
+                <div className="absolute bottom-16 left-3 z-10 h-28 w-28 overflow-hidden rounded-2xl border border-gold/40 bg-ink shadow-card sm:h-36 sm:w-36">
+                  <RoofDiagram analysis={quote.roof} />
+                </div>
+              ) : null
+            }
+          />
+        }
+      >
+        {step === "start" ? (
+          <StartStep
+            searching={searching}
+            error={searchError}
+            addresses={addresses}
+            onSearch={search}
+            onChoose={choose}
+          />
+        ) : null}
+        {step === "pin" && address ? (
+          <PinStep
+            label={address.label}
+            error={insightsError}
+            onBack={() => setStep("start")}
+            onConfirm={confirmRoof}
+            onReset={() => setPin({ latitude: address.latitude, longitude: address.longitude })}
+          />
+        ) : null}
+        {step === "analysing" ? <AnalysingStep /> : null}
+        {step === "roof" && quote ? (
+          <RoofStep
+            quote={quote}
+            showUnused={showUnused}
+            sourceNote={envelope?.note ?? ""}
+            bedrooms={bedrooms}
+            onToggleUnused={() => setShowUnused((value) => !value)}
+            onUsage={(next) => {
+              setUsageKwh(next);
+              setPanelCount(null);
+            }}
+            onBedrooms={(next) => {
+              setBedrooms(next);
+              setBatteryKwh(null);
+            }}
+            onBatteryOnly={() => {
+              setBatteryOnly(true);
+              setSmartOffPeak(true);
+              setBatteryKwh(null);
+              setStep("estimate");
+            }}
+            onBack={() => setStep("pin")}
+            onNext={() => {
+              setBatteryOnly(false);
+              setStep("estimate");
+            }}
+          />
+        ) : null}
+        {step === "estimate" && quote ? (
+          <EstimateStep
+            quote={quote}
+            bedrooms={bedrooms}
+            panelTouched={panelCount !== null}
+            onPanelCount={setPanelCount}
+            onIncludeBattery={setIncludeBattery}
+            onBatteryKwh={setBatteryKwh}
+            onSmartOffPeak={setSmartOffPeak}
+            onBedrooms={(next) => {
+              setBedrooms(next);
+              setBatteryKwh(null);
+            }}
+            onBack={() => setStep("roof")}
+            onSurvey={() => setStep("survey")}
+            onQuoteCheck={() => setStep("check")}
+            onSave={() => {
+              setSaveForced(true);
+              window.setTimeout(() => {
+                document.getElementById("save-estimate")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+              }, 50);
+            }}
+            savePrompt={
+              showSave ? (
+                <SaveCard
+                  quote={quote}
+                  addressLabel={address?.label ?? null}
+                  postcode={address?.postcode ?? null}
+                  onDismiss={() => {
+                    setSaveDismissed(true);
+                    setSaveForced(false);
+                  }}
+                />
+              ) : null
+            }
+          />
+        ) : null}
+        {step === "survey" ? (
+          <SurveyForm
+            quote={quote}
+            addressLabel={address?.label ?? envelope?.addressLabel ?? null}
+            postcode={address?.postcode ?? null}
+            onBack={() => setStep("estimate")}
+            onDone={() => {
+              setThanksKind("site-survey");
+              setStep("thanks");
+            }}
+          />
+        ) : null}
+        {step === "check" ? (
+          <QuoteCheckForm
+            addressLabel={address?.label ?? null}
+            postcode={address?.postcode ?? null}
+            onBack={() => setStep("estimate")}
+            onDone={() => {
+              setThanksKind("quote-check");
+              setStep("thanks");
+            }}
+          />
+        ) : null}
+        {step === "thanks" ? <Thanks kind={thanksKind} onRestart={restart} /> : null}
+      </Shell>
+
+      {helpOpen ? <HelpDialog onClose={() => setHelpOpen(false)} /> : null}
+    </>
+  );
+}
