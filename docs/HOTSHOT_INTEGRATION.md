@@ -75,7 +75,7 @@ Suggested yearly use in live solar mode is 3,700 kWh and 3 bedrooms, because the
 
 Rules Hotshot must keep:
 
-- Deploy this route in the UK. Use a London region such as `eu-west-2`, or another UK server. Do not send the lookup through a non-UK host.
+- Deploy this route in the UK. On Vercel the project root is `apps/web`, and `apps/web/vercel.json` installs the workspace from the repository root, builds `@luminasset/estimator-core` before `next build`, and pins serverless functions to London (`lhr1`). On AWS, use `eu-west-2`. Do not send the lookup through a non-UK host.
 - The returned kWh is an input to `createQuote` only. Do not place ElectraLink fields, meter numbers, or the raw upstream body in a generative model prompt.
 - Never log, return, or print a full meter number. `maskMpan` keeps the last four digits. The printed summary may say "meter ending 4821". It must not show the rest.
 - A live lookup costs £1.14. `REQUIRE_EMAIL_BEFORE_ELECTRALINK` defaults to true so a casual visit cannot fire one. The homeowner also has to tick the consent line. Set the flag to `false` only for a local demo.
