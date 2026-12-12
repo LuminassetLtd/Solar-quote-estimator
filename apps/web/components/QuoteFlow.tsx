@@ -2,7 +2,10 @@
 
 import {
   createQuote,
+  lifestyleAnnualUsage,
+  verifiedUsageLabel,
   type AddressRecord,
+  type CompassOrientation,
   type Quote,
   type SolarInsightsEnvelope,
 } from "@luminasset/estimator-core";
@@ -17,8 +20,9 @@ import { QuoteCheckForm, SaveCard, SurveyForm, Thanks } from "./steps/Forms";
 import { PinStep } from "./steps/PinStep";
 import { RoofStep } from "./steps/RoofStep";
 import { StartStep } from "./steps/StartStep";
+import { SummarySheet } from "./steps/SummarySheet";
 
-type Step = "start" | "pin" | "analysing" | "roof" | "estimate" | "survey" | "check" | "thanks";
+type Step = "start" | "pin" | "analysing" | "roof" | "estimate" | "summary" | "survey" | "check" | "thanks";
 
 const HERO_PIN = { latitude: 51.43598, longitude: 0.02155 };
 
@@ -37,7 +41,12 @@ export function QuoteFlow() {
   const [pin, setPin] = useState(HERO_PIN);
   const [envelope, setEnvelope] = useState<SolarInsightsEnvelope | null>(null);
   const [insightsError, setInsightsError] = useState<string | null>(null);
-  const [usageKwh, setUsageKwh] = useState(3700);
+  const [baseUsageKwh, setBaseUsageKwh] = useState(3700);
+  const [evCharger, setEvCharger] = useState(false);
+  const [heatPump, setHeatPump] = useState(false);
+  const [workFromHome, setWorkFromHome] = useState(false);
+  const [disabledSlopes, setDisabledSlopes] = useState<CompassOrientation[]>([]);
+  const [verifiedLabel, setVerifiedLabel] = useState<string | null>(null);
   const [panelCount, setPanelCount] = useState<number | null>(null);
   const [includeBattery, setIncludeBattery] = useState(true);
   const [batteryOnly, setBatteryOnly] = useState(false);
@@ -51,6 +60,8 @@ export function QuoteFlow() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [thanksKind, setThanksKind] = useState<"site-survey" | "quote-check">("site-survey");
 
+  const usageKwh = lifestyleAnnualUsage(baseUsageKwh, { evCharger, heatPump });
+
   const quote = useMemo<Quote | null>(() => {
     if (!envelope && !batteryOnly) return null;
     try {
@@ -63,11 +74,13 @@ export function QuoteFlow() {
         ...(batteryOnly ? { bedrooms } : {}),
         ...(batteryKwh !== null ? { batteryKwh } : {}),
         smartOffPeak,
+        workFromHome,
+        ...(disabledSlopes.length > 0 ? { disabledOrientations: disabledSlopes } : {}),
       });
     } catch {
       return null;
     }
-  }, [batteryKwh, batteryOnly, bedrooms, envelope, includeBattery, panelCount, smartOffPeak, usageKwh]);
+  }, [batteryKwh, batteryOnly, bedrooms, disabledSlopes, envelope, includeBattery, panelCount, smartOffPeak, usageKwh, workFromHome]);
 
   useEffect(() => {
     if (step !== "estimate") {
@@ -120,7 +133,12 @@ export function QuoteFlow() {
     setPin({ latitude: next.latitude, longitude: next.longitude });
     setEnvelope(null);
     setInsightsError(null);
-    setUsageKwh(next.suggestedAnnualUsageKwh);
+    setBaseUsageKwh(next.suggestedAnnualUsageKwh);
+    setEvCharger(false);
+    setHeatPump(false);
+    setWorkFromHome(false);
+    setDisabledSlopes([]);
+    setVerifiedLabel(null);
     setBedrooms(next.bedrooms);
     setPanelCount(null);
     setBatteryKwh(null);
@@ -167,6 +185,12 @@ export function QuoteFlow() {
     setPin(HERO_PIN);
     setEnvelope(null);
     setBatteryOnly(false);
+    setBaseUsageKwh(3700);
+    setEvCharger(false);
+    setHeatPump(false);
+    setWorkFromHome(false);
+    setDisabledSlopes([]);
+    setVerifiedLabel(null);
     setPanelCount(null);
     setBatteryKwh(null);
     setSaveDismissed(false);
@@ -182,7 +206,8 @@ export function QuoteFlow() {
     <>
       <Shell
         onHelp={() => setHelpOpen(true)}
-        mapFirst={step !== "start"}
+        mapFirst={step !== "start" && step !== "summary"}
+        solo={step === "summary"}
         map={
           <RoofMap
             center={mapCenter}
@@ -199,8 +224,21 @@ export function QuoteFlow() {
             }
             overlay={
               quote?.roof && (step === "roof" || (step === "estimate" && !batteryOnly)) ? (
-                <div className="absolute bottom-16 left-3 z-10 h-28 w-28 overflow-hidden rounded-2xl border border-gold/40 bg-ink shadow-card sm:h-36 sm:w-36">
-                  <RoofDiagram analysis={quote.roof} />
+                <div
+                  className="absolute bottom-16 left-3 z-10 h-36 w-36 overflow-hidden rounded-2xl border border-gold/40 bg-[#0b0b0c] shadow-card sm:h-44 sm:w-44"
+                  onPointerDown={(event) => event.stopPropagation()}
+                >
+                  <RoofDiagram
+                    analysis={quote.roof}
+                    onToggle={(orientation) => {
+                      setDisabledSlopes((current) =>
+                        current.includes(orientation)
+                          ? current.filter((item) => item !== orientation)
+                          : [...current, orientation],
+                      );
+                      setPanelCount(null);
+                    }}
+                  />
                 </div>
               ) : null
             }
@@ -234,7 +272,35 @@ export function QuoteFlow() {
             bedrooms={bedrooms}
             onToggleUnused={() => setShowUnused((value) => !value)}
             onUsage={(next) => {
-              setUsageKwh(next);
+              setBaseUsageKwh(next);
+              setPanelCount(null);
+              setVerifiedLabel((current) => (current ? null : current));
+            }}
+            postcode={address?.postcode ?? null}
+            addressLabel={address?.label ?? null}
+            verifiedLabel={verifiedLabel}
+            onVerifiedUsage={(kwhValue, maskedMpan) => {
+              setBaseUsageKwh(kwhValue);
+              setPanelCount(null);
+              setVerifiedLabel(verifiedUsageLabel(maskedMpan));
+            }}
+            baseUsageKwh={baseUsageKwh}
+            evCharger={evCharger}
+            heatPump={heatPump}
+            workFromHome={workFromHome}
+            onEvCharger={() => {
+              setEvCharger((value) => !value);
+              setPanelCount(null);
+            }}
+            onHeatPump={() => {
+              setHeatPump((value) => !value);
+              setPanelCount(null);
+            }}
+            onWorkFromHome={() => setWorkFromHome((value) => !value)}
+            onToggleSlope={(orientation) => {
+              setDisabledSlopes((current) =>
+                current.includes(orientation) ? current.filter((item) => item !== orientation) : [...current, orientation],
+              );
               setPanelCount(null);
             }}
             onBedrooms={(next) => {
@@ -270,6 +336,19 @@ export function QuoteFlow() {
             onBack={() => setStep("roof")}
             onSurvey={() => setStep("survey")}
             onQuoteCheck={() => setStep("check")}
+            onPrint={() => setStep("summary")}
+            evCharger={evCharger}
+            heatPump={heatPump}
+            workFromHome={workFromHome}
+            onEvCharger={() => {
+              setEvCharger((value) => !value);
+              setPanelCount(null);
+            }}
+            onHeatPump={() => {
+              setHeatPump((value) => !value);
+              setPanelCount(null);
+            }}
+            onWorkFromHome={() => setWorkFromHome((value) => !value)}
             onSave={() => {
               setSaveForced(true);
               window.setTimeout(() => {
@@ -289,6 +368,17 @@ export function QuoteFlow() {
                 />
               ) : null
             }
+          />
+        ) : null}
+        {step === "summary" && quote ? (
+          <SummarySheet
+            quote={quote}
+            addressLabel={address?.label ?? envelope?.addressLabel ?? null}
+            postcode={address?.postcode ?? null}
+            onBack={() => setStep("estimate")}
+            onSurvey={() => setStep("survey")}
+            onQuoteCheck={() => setStep("check")}
+            verifiedLabel={verifiedLabel}
           />
         ) : null}
         {step === "survey" ? (

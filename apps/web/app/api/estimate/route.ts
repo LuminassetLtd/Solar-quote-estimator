@@ -3,6 +3,7 @@ import {
   parseBuildingInsights,
   resolveMockInsights,
   type BuildingInsights,
+  type CompassOrientation,
   type QuoteRequest,
 } from "@luminasset/estimator-core";
 import { fetchClosestBuilding, solarApiKeyFromEnv } from "@luminasset/estimator-core/live";
@@ -38,6 +39,22 @@ export async function POST(request: Request) {
     if (typeof record.bedrooms === "number") requestQuote.bedrooms = record.bedrooms;
     if (typeof record.batteryKwh === "number") requestQuote.batteryKwh = record.batteryKwh;
     if (typeof record.asOf === "string") requestQuote.asOf = record.asOf;
+    if (typeof record.workFromHome === "boolean") requestQuote.workFromHome = record.workFromHome;
+    if (Array.isArray(record.disabledOrientations)) {
+      const allowed = new Set<CompassOrientation>([
+        "north",
+        "north-east",
+        "east",
+        "south-east",
+        "south",
+        "south-west",
+        "west",
+        "north-west",
+      ]);
+      requestQuote.disabledOrientations = record.disabledOrientations.filter(
+        (item): item is CompassOrientation => typeof item === "string" && allowed.has(item as CompassOrientation),
+      );
+    }
     return Response.json({ quote: createQuote(requestQuote) });
   } catch (error) {
     return errorResponse(error);

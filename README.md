@@ -22,7 +22,7 @@ apps/web                  Next.js flow and the JSON API
 docs/HOTSHOT_INTEGRATION.md
 ```
 
-`estimator-core` is safe to import in a browser. The Google call lives in `@luminasset/estimator-core/live` and is only used by the server routes, so the key never reaches the client.
+`estimator-core` is safe to import in a browser. The Google Solar call and the ElectraLink QuoteRight call live in `@luminasset/estimator-core/live` and are only used by the server routes, so those credentials never reach the client.
 
 ## Run locally
 
@@ -47,6 +47,11 @@ Copy `.env.example` to `apps/web/.env.local`.
 | --- | --- | --- |
 | `GOOGLE_SOLAR_API_KEY` | No | Switches `POST /api/solar/insights` from sample roofs to Google Solar API `buildingInsights:findClosest`. Read on the server only. |
 | `SOLAR_API_BASE_URL` | No | Override the Google base URL. Defaults to `https://solar.googleapis.com/v1`. The live client accepts `baseUrl` per call. |
+| `ELECTRALINK_ENABLED` | No | `true` turns `POST /api/usage/electralink` from free demo readings to a live QuoteRight call. Default is demo. |
+| `ELECTRALINK_API_URL` | Live only | QuoteRight host. Server only. |
+| `ELECTRALINK_CLIENT_ID` | Live only | QuoteRight client id. Server only. |
+| `ELECTRALINK_CLIENT_SECRET` | Live only | QuoteRight client secret. Server only. Never commit it. |
+| `REQUIRE_EMAIL_BEFORE_ELECTRALINK` | No | Defaults to true. A lookup also needs the homeowner consent tick. |
 
 There is no address-lookup key. The demo postcode book lives in `packages/estimator-core`. Swap that route for Ideal Postcodes, OS Places, or the app's existing address service. The response shape is `AddressSearchResult`.
 
@@ -62,7 +67,7 @@ There is no address-lookup key. The demo postcode book lives in `packages/estima
 - Where the product says it is installer-neutral, it also says: "We may receive a fee from our partner installer."
 - The £120 site survey is never described as free. If the home is not suitable there is no charge, and the installer's own follow-up survey is free.
 - Hardware examples are illustrative brands only. GivEnergy is excluded. No installer is named.
-- The engine does not call ElectraLink and does not use MPAN data. Usage is typed by the homeowner, or a typical figure for the number of bedrooms.
+- Annual use is typed by the homeowner, taken from a typical figure for the number of bedrooms, or filled from ElectraLink QuoteRight after consent. The lookup is server-side (`POST /api/usage/electralink`). Demo mode returns sample readings for the three postcodes and does not spend the £1.14 live fee. The kWh figure goes only into the rules-based quote. The full meter number is never returned, logged, or printed. The screen and the PDF say "meter ending" plus the last four digits. Deploy the live route in a UK region.
 - Customer-facing copy is UK English and does not use an em dash. It does not name third-party design software.
 
 ## Next steps in the flow

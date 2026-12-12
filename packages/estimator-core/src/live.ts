@@ -1,6 +1,8 @@
 import { EstimatorError } from "./errors.js";
 import { parseBuildingInsights } from "./solar/parse.js";
 import type { BuildingInsights, ImageryQuality } from "./solar/types.js";
+export { fetchElectraLinkUsage, safeUsageError } from "./usage/liveFetch.js";
+export type { ElectraLinkCredentials, LiveUsageOptions } from "./usage/liveFetch.js";
 
 const DEFAULT_BASE = "https://solar.googleapis.com/v1";
 const QUALITIES: ImageryQuality[] = ["HIGH", "MEDIUM", "LOW"];

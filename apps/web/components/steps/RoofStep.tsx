@@ -1,12 +1,16 @@
 "use client";
 
 import {
+  customerCopy,
   typicalUsageForBedrooms,
+  type CompassOrientation,
   type OrientationGroup,
   type Quote,
 } from "@luminasset/estimator-core";
-import { useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { kwh } from "@/lib/format";
+import { LifestyleChips } from "../LifestyleChips";
+import { RoofDiagram } from "../RoofDiagram";
 import { GoldButton, IconButton, inputClass } from "../ui";
 
 export function RoofStep({
@@ -20,6 +24,18 @@ export function RoofStep({
   onBatteryOnly,
   onBack,
   onNext,
+  onToggleSlope,
+  evCharger,
+  heatPump,
+  workFromHome,
+  onEvCharger,
+  onHeatPump,
+  onWorkFromHome,
+  baseUsageKwh,
+  postcode,
+  addressLabel,
+  verifiedLabel,
+  onVerifiedUsage,
 }: {
   quote: Quote;
   showUnused: boolean;
@@ -31,9 +47,21 @@ export function RoofStep({
   onBatteryOnly: () => void;
   onBack: () => void;
   onNext: () => void;
+  onToggleSlope: (orientation: CompassOrientation) => void;
+  evCharger: boolean;
+  heatPump: boolean;
+  workFromHome: boolean;
+  onEvCharger: () => void;
+  onHeatPump: () => void;
+  onWorkFromHome: () => void;
+  baseUsageKwh: number;
+  postcode: string | null;
+  addressLabel: string | null;
+  verifiedLabel: string | null;
+  onVerifiedUsage: (kwhValue: number, maskedMpan: string) => void;
 }) {
   const roof = quote.roof;
-  const used = roof?.usedGroups ?? [];
+  const toggleable = roof?.groups.filter((group) => group.usable) ?? [];
   const unused = roof?.unusedGroups ?? [];
 
   return (
@@ -42,12 +70,35 @@ export function RoofStep({
       <h1 className="mt-3 font-display text-4xl leading-[1.1] text-ink">
         {roof && roof.panelCount > 0 ? roof.headline : "This roof has no worthwhile place for panels"}
       </h1>
-      <UsageEditor usage={quote.usageKwh} onUsage={onUsage} />
+      <UsageEditor
+        usage={baseUsageKwh}
+        totalUsage={quote.usageKwh}
+        onUsage={onUsage}
+        postcode={postcode}
+        addressLabel={addressLabel}
+        verifiedLabel={verifiedLabel}
+        onVerifiedUsage={onVerifiedUsage}
+      />
+      <LifestyleChips
+        evCharger={evCharger}
+        heatPump={heatPump}
+        workFromHome={workFromHome}
+        onEvCharger={onEvCharger}
+        onHeatPump={onHeatPump}
+        onWorkFromHome={onWorkFromHome}
+      />
       <p className="mt-2 text-sm text-stone">{sourceNote}</p>
 
-      <ul className="mt-5 space-y-2">
-        {used.map((group) => (
-          <SlopeRow key={group.orientation} group={group} />
+      {roof && roof.panelCount >= 0 ? (
+        <div className="mt-4 h-56 overflow-hidden rounded-3xl border border-line" data-testid="roof-plan">
+          <RoofDiagram analysis={roof} onToggle={onToggleSlope} />
+        </div>
+      ) : null}
+      <p className="mt-2 text-sm text-stone">Tap a sunny slope on the plan, or the row below, to include it or leave it out.</p>
+
+      <ul className="mt-4 space-y-2">
+        {toggleable.map((group) => (
+          <SlopeRow key={group.orientation} group={group} onToggle={() => onToggleSlope(group.orientation)} />
         ))}
         {showUnused
           ? unused.map((group) => <SlopeRow key={group.orientation} group={group} />)
@@ -61,7 +112,7 @@ export function RoofStep({
           onClick={onToggleUnused}
           data-testid="toggle-unused"
         >
-          {showUnused ? "Hide unused roof space" : "Show unused roof space"}
+          {showUnused ? "Hide unused slopes" : "Show unused slopes"}
         </button>
       ) : null}
 
@@ -103,12 +154,30 @@ export function RoofStep({
   );
 }
 
-function UsageEditor({ usage, onUsage }: { usage: number; onUsage: (kwh: number) => void }) {
+function UsageEditor({
+  usage,
+  totalUsage,
+  onUsage,
+  postcode,
+  addressLabel,
+  verifiedLabel,
+  onVerifiedUsage,
+}: {
+  usage: number;
+  totalUsage: number;
+  onUsage: (kwh: number) => void;
+  postcode: string | null;
+  addressLabel: string | null;
+  verifiedLabel: string | null;
+  onVerifiedUsage: (kwhValue: number, maskedMpan: string) => void;
+}) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(String(usage));
+  const [consentOpen, setConsentOpen] = useState(false);
 
   if (!editing) {
     return (
+      <>
       <button
         type="button"
         data-testid="usage-edit"
@@ -118,8 +187,45 @@ function UsageEditor({ usage, onUsage }: { usage: number; onUsage: (kwh: number)
           setEditing(true);
         }}
       >
-        For your ~{usage.toLocaleString("en-GB")} kWh yearly electricity use
+        For your ~{totalUsage.toLocaleString("en-GB")} kWh yearly electricity use
       </button>
+      {verifiedLabel ? (
+        <p className="mt-2 text-sm font-semibold text-gold-deep" data-testid="usage-badge">
+          {verifiedLabel}
+        </p>
+      ) : null}
+      <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center">
+        <input
+          type="range"
+          min={500}
+          max={15000}
+          step={10}
+          value={Math.min(15000, Math.max(500, usage))}
+          aria-label="Yearly electricity use"
+          data-testid="usage-slider"
+          className="w-full accent-gold-deep"
+          onChange={(event) => onUsage(Number(event.target.value))}
+        />
+        <button
+          type="button"
+          data-testid="fetch-usage"
+          className="h-10 shrink-0 rounded-full border border-line bg-card px-4 text-sm font-semibold"
+          onClick={() => setConsentOpen((open) => !open)}
+        >
+          Fetch my real electricity usage
+        </button>
+      </div>
+      {consentOpen ? (
+        <UsageConsent
+          postcode={postcode}
+          addressLabel={addressLabel}
+          onApply={(kwhValue, maskedMpan) => {
+            onVerifiedUsage(kwhValue, maskedMpan);
+            setConsentOpen(false);
+          }}
+        />
+      ) : null}
+    </>
     );
   }
 
@@ -136,7 +242,7 @@ function UsageEditor({ usage, onUsage }: { usage: number; onUsage: (kwh: number)
       }}
     >
       <label className="text-sm font-medium" htmlFor="usage">
-        Yearly electricity use (kWh)
+        Yearly use from your bill (kWh)
       </label>
       <input
         id="usage"
@@ -168,26 +274,140 @@ function UsageEditor({ usage, onUsage }: { usage: number; onUsage: (kwh: number)
   );
 }
 
-function SlopeRow({ group }: { group: OrientationGroup }) {
-  const used = group.suggestedPanels > 0;
+function UsageConsent({
+  postcode,
+  addressLabel,
+  onApply,
+}: {
+  postcode: string | null;
+  addressLabel: string | null;
+  onApply: (kwhValue: number, maskedMpan: string) => void;
+}) {
+  const [consent, setConsent] = useState(false);
+  const [email, setEmail] = useState("");
+  const [requireEmail, setRequireEmail] = useState(true);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [source, setSource] = useState<"electralink_mock" | "electralink_live" | null>(null);
+
+  useEffect(() => {
+    void fetch("/api/usage/electralink")
+      .then((response) => response.json())
+      .then((body: { requireEmail?: boolean; source?: "electralink_mock" | "electralink_live" }) => {
+        if (typeof body.requireEmail === "boolean") setRequireEmail(body.requireEmail);
+        if (body.source) setSource(body.source);
+      })
+      .catch(() => undefined);
+  }, []);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setPending(true);
+    setError(null);
+    try {
+      const response = await fetch("/api/usage/electralink", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          postcode,
+          addressLabel,
+          consent,
+          email: email || undefined,
+        }),
+      });
+      const body = (await response.json()) as {
+        eacKwh?: number;
+        maskedMpan?: string;
+        error?: { message?: string };
+      };
+      if (!response.ok || typeof body.eacKwh !== "number" || typeof body.maskedMpan !== "string") {
+        setError(body.error?.message ?? "We couldn't check usage just now.");
+        return;
+      }
+      onApply(body.eacKwh, body.maskedMpan);
+    } catch {
+      setError("We couldn't check usage just now.");
+    } finally {
+      setPending(false);
+    }
+  }
+
   return (
-    <li className="flex items-start gap-3 rounded-2xl border border-line bg-card px-4 py-3">
+    <form className="mt-3 rounded-2xl border border-line bg-card p-4" onSubmit={submit} data-testid="usage-consent-form">
+      <label className="flex items-start gap-3 text-sm">
+        <input
+          type="checkbox"
+          className="mt-1 h-4 w-4 accent-gold-deep"
+          checked={consent}
+          data-testid="usage-consent"
+          onChange={(event) => setConsent(event.target.checked)}
+        />
+        <span>{customerCopy.usageConsent}</span>
+      </label>
+      {requireEmail ? (
+        <label className="mt-3 block text-sm font-medium">
+          Email
+          <input
+            className={`${inputClass} mt-1`}
+            type="email"
+            required
+            autoComplete="email"
+            data-testid="usage-email"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+          />
+        </label>
+      ) : null}
+      <p className="mt-3 text-sm text-stone">
+        {source === "electralink_live"
+          ? "A live check costs £1.14. We only run it after this consent."
+          : "This demo uses a sample reading and does not spend the £1.14 live lookup. Consent is still required."}
+      </p>
+      <p className="mt-2 text-xs text-stone">The reading goes only into the fixed savings maths, not into any generated text.</p>
+      {error ? <p className="mt-2 text-sm text-gold-deep">{error}</p> : null}
+      <GoldButton type="submit" className="mt-3 h-10" data-testid="usage-submit" disabled={pending || !consent}>
+        {pending ? "Checking" : "Check usage"}
+      </GoldButton>
+    </form>
+  );
+}
+
+function SlopeRow({ group, onToggle }: { group: OrientationGroup; onToggle?: () => void }) {
+  const used = group.suggestedPanels > 0;
+  const body = (
+    <>
       <span
         className={`mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full text-sm ${used ? "bg-gold/20 text-gold-deep" : "bg-paper text-stone"}`}
         aria-hidden="true"
       >
         {used ? "✓" : "·"}
       </span>
-      <div>
+      <div className="text-left">
         <p className="font-semibold text-ink">
           {group.label}
           <span className="font-normal text-stone">
             {" "}
-            · {used ? `${group.suggestedPanels} ${group.suggestedPanels === 1 ? "panel" : "panels"}` : "Not used"}
+            · {used ? `${group.suggestedPanels} ${group.suggestedPanels === 1 ? "panel" : "panels"}` : group.usable ? "Left out" : "Not used"}
           </span>
         </p>
-        <p className="text-sm text-stone">{group.reason}</p>
+        <p className="text-sm text-stone">{group.usable && !group.selected ? "Switched off. Tap to add it back." : group.reason}</p>
       </div>
+    </>
+  );
+  if (!onToggle) {
+    return <li className="flex items-start gap-3 rounded-2xl border border-line bg-card px-4 py-3">{body}</li>;
+  }
+  return (
+    <li>
+      <button
+        type="button"
+        data-testid={`slope-${group.orientation}`}
+        aria-pressed={group.selected}
+        onClick={onToggle}
+        className="flex w-full items-start gap-3 rounded-2xl border border-line bg-card px-4 py-3 text-left"
+      >
+        {body}
+      </button>
     </li>
   );
 }

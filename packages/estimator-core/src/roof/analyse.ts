@@ -19,6 +19,7 @@ export interface RoofSlope {
   areaMeters2: number;
   usable: boolean;
   shaded: boolean;
+  selected: boolean;
   reason: string;
   maxPanels: number;
   suggestedPanels: number;
@@ -31,11 +32,18 @@ export interface OrientationGroup {
   orientation: CompassOrientation;
   label: string;
   usable: boolean;
+  /** Usable slope the homeowner has left switched on. */
+  selected: boolean;
   reason: string;
   suggestedPanels: number;
   maxPanels: number;
   yearlyEnergyDcKwh: number;
   segmentIndexes: number[];
+}
+
+export interface RoofControls {
+  /** Usable slopes the homeowner has switched off. North stays unused either way. */
+  disabledOrientations?: CompassOrientation[];
 }
 
 export interface SelectedPanel {
@@ -64,6 +72,8 @@ export interface RoofAnalysis {
   slopes: RoofSlope[];
   groups: OrientationGroup[];
   usedGroups: OrientationGroup[];
+  /** Usable slopes the homeowner has switched off. */
+  offGroups: OrientationGroup[];
   unusedGroups: OrientationGroup[];
   panels: SelectedPanel[];
   headline: string;
@@ -134,6 +144,7 @@ function describeSlopes(insights: BuildingInsights): Array<Omit<RoofSlope, "sugg
       areaMeters2: segment.stats.areaMeters2,
       usable,
       shaded: shaded && facesSun,
+      selected: false,
       reason: slopeReason(orientation, shaded && facesSun),
       maxPanels: counts.get(segmentIndex) ?? 0,
       centerEastMetres: offset.east,
@@ -161,10 +172,15 @@ export function analyseRoof(
   annualUsageKwh: number,
   panelCount?: number,
   config?: EstimatorConfig,
+  controls?: RoofControls,
 ): RoofAnalysis {
   const resolved = config ?? resolveConfig();
+  const disabled = new Set(controls?.disabledOrientations ?? []);
   const described = describeSlopes(insights);
-  const candidates = usablePanels(insights);
+  const candidates = usablePanels(insights).filter((panel) => {
+    const segment = insights.solarPotential.roofSegmentStats[panel.segmentIndex];
+    return !disabled.has(compassBucket(segment?.azimuthDegrees ?? 0));
+  });
   const requested = panelCount === undefined ? null : Math.max(0, Math.floor(panelCount));
   const recommended = recommendCount(
     candidates,
@@ -186,6 +202,7 @@ export function analyseRoof(
     const used = energyBySegment.get(slope.segmentIndex);
     return {
       ...slope,
+      selected: slope.usable && !disabled.has(slope.orientation),
       suggestedPanels: used?.count ?? 0,
       yearlyEnergyDcKwh: Math.round((used?.energy ?? 0) * 100) / 100,
     };
@@ -201,6 +218,7 @@ export function analyseRoof(
       orientation,
       label: compassLabel(orientation),
       usable,
+      selected: usable && !disabled.has(orientation),
       reason: primary?.reason ?? "Faces the wrong way for panels.",
       suggestedPanels,
       maxPanels: members.reduce((sum, slope) => sum + slope.maxPanels, 0),
@@ -217,7 +235,8 @@ export function analyseRoof(
   const annualGenerationKwh =
     Math.round(chosen.reduce((sum, panel) => sum + panel.yearlyEnergyDcKwh, 0) * 100) / 100;
   const usedGroups = groups.filter((group) => group.suggestedPanels > 0);
-  const unusedGroups = groups.filter((group) => group.suggestedPanels === 0);
+  const offGroups = groups.filter((group) => group.usable && !group.selected);
+  const unusedGroups = groups.filter((group) => !group.usable);
 
   const panels: SelectedPanel[] = chosen.map((panel) => {
     const segment = insights.solarPotential.roofSegmentStats[panel.segmentIndex];
@@ -254,6 +273,7 @@ export function analyseRoof(
     slopes,
     groups,
     usedGroups,
+    offGroups,
     unusedGroups,
     panels,
     headline: headlineFor(chosen.length, usedGroups.length),
@@ -262,8 +282,9 @@ export function analyseRoof(
 
 export interface SchematicShape {
   id: string;
-  kind: "panel" | "unused";
+  kind: "panel" | "slope" | "off" | "unused";
   label: string;
+  orientation: CompassOrientation;
   points: Array<{ x: number; y: number }>;
 }
 
@@ -302,13 +323,14 @@ export function roofSchematic(analysis: RoofAnalysis): RoofSchematic {
 
   const shapes: SchematicShape[] = [];
   for (const slope of analysis.slopes) {
-    if (slope.usable && slope.suggestedPanels > 0) continue;
     const centre = project(slope.centerEastMetres, slope.centerNorthMetres);
+    const kind = !slope.usable ? "unused" : slope.selected ? "slope" : "off";
     shapes.push({
       id: `slope-${slope.segmentIndex}`,
-      kind: "unused",
+      kind,
       label: slope.label,
-      points: rectangle(centre, 10, 7, slope.azimuthDegrees),
+      orientation: slope.orientation,
+      points: rectangle(centre, 14, 10, slope.azimuthDegrees),
     });
   }
   for (const [index, panel] of analysis.panels.entries()) {
@@ -319,7 +341,8 @@ export function roofSchematic(analysis: RoofAnalysis): RoofSchematic {
       id: `panel-${index}`,
       kind: "panel",
       label: panel.orientation,
-      points: rectangle(centre, width, height, panel.azimuthDegrees),
+      orientation: panel.orientation,
+      points: rectangle(centre, Math.max(width, 2.2), Math.max(height, 1.6), panel.azimuthDegrees),
     });
   }
   return { viewBox: "0 0 100 100", shapes };

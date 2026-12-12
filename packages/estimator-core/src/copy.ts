@@ -18,6 +18,10 @@ export const customerCopy = {
     "Roof geometry comes from the Google Solar API. Prices are still LuminAsset estimates.",
   hardwareNote:
     "The range reflects Tier-1 monocrystalline panels, mounting, electrical work and scaffolding. Brands such as LONGi, JA Solar, Trina, Canadian Solar, Tesla, Sigenergy, Fox ESS and SolarEdge are examples of hardware installers fit. They are not a fixed package, and your installer confirms the specification.",
+  financeDisclaimer:
+    "These monthly figures are illustrative examples only. They are not a finance offer, and LuminAsset does not arrange or advise on finance directly.",
+  usageConsent:
+    "I confirm I'm the bill payer or authorised at this address and consent to LuminAsset checking my annual electricity usage via ElectraLink",
 } as const;
 
 export const ILLUSTRATIVE_PANEL_BRANDS = [
@@ -34,10 +38,4 @@ export const ILLUSTRATIVE_BATTERY_BRANDS = [
   "SolarEdge",
 ] as const;
 
-export const FORBIDDEN_CUSTOMER_TERMS = [
-  "Reonic",
-  "GivEnergy",
-  "ElectraLink",
-  "MPAN",
-  "\u2014",
-] as const;
+export const FORBIDDEN_CUSTOMER_TERMS = ["Reonic", "GivEnergy", "\u2014"] as const;

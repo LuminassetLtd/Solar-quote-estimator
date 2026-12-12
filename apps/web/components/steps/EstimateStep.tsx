@@ -8,6 +8,7 @@ import {
 } from "@luminasset/estimator-core";
 import { useState, type ReactNode } from "react";
 import { gbp, kwh, yearsLabel } from "@/lib/format";
+import { LifestyleChips } from "../LifestyleChips";
 import { GhostButton, GoldButton } from "../ui";
 
 export function EstimateStep({
@@ -24,6 +25,13 @@ export function EstimateStep({
   onQuoteCheck,
   onSave,
   savePrompt,
+  onPrint,
+  evCharger,
+  heatPump,
+  workFromHome,
+  onEvCharger,
+  onHeatPump,
+  onWorkFromHome,
 }: {
   quote: Quote;
   panelTouched: boolean;
@@ -38,8 +46,16 @@ export function EstimateStep({
   onQuoteCheck: () => void;
   onSave: () => void;
   savePrompt?: ReactNode;
+  onPrint: () => void;
+  evCharger: boolean;
+  heatPump: boolean;
+  workFromHome: boolean;
+  onEvCharger: () => void;
+  onHeatPump: () => void;
+  onWorkFromHome: () => void;
 }) {
   const [explain, setExplain] = useState(false);
+  const [priceMode, setPriceMode] = useState<"cash" | "monthly">("cash");
   const roof = quote.roof;
   const batteryOn = Boolean(quote.battery);
   const payback = quote.savings.payback;
@@ -53,13 +69,39 @@ export function EstimateStep({
       <h1 className="mt-2 font-display text-4xl leading-tight text-ink">{quote.summary}</h1>
 
       <section className="mt-5 rounded-3xl bg-ink px-5 py-5 text-paper">
-        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-gold-bright">Estimated market price</p>
-        <p className="mt-2 font-display text-4xl leading-none" data-testid="price-range">
-          {gbp(quote.price.displayLowIncVat)} to {gbp(quote.price.displayHighIncVat)}
-        </p>
-        <p className="mt-3 text-sm text-paper/80">
-          Central estimate {gbp(quote.price.displayCentralIncVat)}, including VAT at {Math.round(quote.vatRate * 100)}%.
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-gold-bright">Estimated market price</p>
+          <div className="grid grid-cols-2 rounded-full bg-paper/10 p-1 text-sm" role="group" aria-label="Price view">
+            <button type="button" aria-pressed={priceMode === "cash"} className={`h-8 rounded-full px-3 ${priceMode === "cash" ? "bg-gold text-ink" : "text-paper"}`} onClick={() => setPriceMode("cash")}>
+              Cash
+            </button>
+            <button type="button" data-testid="price-monthly" aria-pressed={priceMode === "monthly"} className={`h-8 rounded-full px-3 ${priceMode === "monthly" ? "bg-gold text-ink" : "text-paper"}`} onClick={() => setPriceMode("monthly")}>
+              Indicative monthly
+            </button>
+          </div>
+        </div>
+        {priceMode === "cash" ? (
+          <>
+            <p className="mt-3 font-display text-4xl leading-none" data-testid="price-range">
+              {gbp(quote.price.displayLowIncVat)} to {gbp(quote.price.displayHighIncVat)}
+            </p>
+            <p className="mt-3 text-sm text-paper/80">
+              Central estimate {gbp(quote.price.displayCentralIncVat)}, including VAT at {Math.round(quote.vatRate * 100)}%.
+            </p>
+          </>
+        ) : (
+          <div data-testid="monthly-figures">
+            {quote.finance.examples.map((example) => (
+              <p key={example.years} className="mt-3 font-display text-3xl leading-none">
+                {gbp(example.monthlyPounds)} <span className="font-sans text-base text-paper/80">a month over {example.years} years</span>
+              </p>
+            ))}
+            <p className="mt-3 text-sm text-paper/80">
+              Illustrative example at {(quote.finance.apr * 100).toFixed(1)}% APR on the central estimate of {gbp(quote.price.displayCentralIncVat)}. Cash range {gbp(quote.price.displayLowIncVat)} to {gbp(quote.price.displayHighIncVat)}.
+            </p>
+            <p className="mt-2 text-sm text-gold-bright">{quote.finance.disclaimer}</p>
+          </div>
+        )}
         <p className="mt-3 text-sm text-gold-bright">{customerCopy.estimateDisclaimer}</p>
       </section>
 
@@ -174,22 +216,16 @@ export function EstimateStep({
         </div>
       ) : null}
 
-      {batteryOn ? (
-        <label className="mt-5 flex items-start gap-3 rounded-2xl border border-line bg-card p-4 text-sm">
-          <input
-            type="checkbox"
-            className="mt-1 h-4 w-4 accent-gold-deep"
-            checked={quote.savings.smartOffPeak}
-            onChange={(event) => onSmartOffPeak(event.target.checked)}
-          />
-          <span>
-            <span className="block font-semibold text-ink">Smart off-peak charging</span>
-            <span className="text-stone">
-              Charge spare battery capacity overnight at {pence(DEFAULT_CONFIG.tariffs.offPeakPoundsPerKwh)} and count only the saving against the {pence(DEFAULT_CONFIG.tariffs.importPoundsPerKwh)} import rate.
-            </span>
-          </span>
-        </label>
-      ) : null}
+      <TariffComparison quote={quote} onSmartOffPeak={onSmartOffPeak} />
+
+      <LifestyleChips
+        evCharger={evCharger}
+        heatPump={heatPump}
+        workFromHome={workFromHome}
+        onEvCharger={onEvCharger}
+        onHeatPump={onHeatPump}
+        onWorkFromHome={onWorkFromHome}
+      />
 
       <button
         type="button"
@@ -213,9 +249,75 @@ export function EstimateStep({
         <button type="button" className="w-full text-sm font-semibold text-gold-deep" onClick={onSave}>
           Save your estimate
         </button>
+        <button type="button" className="w-full text-sm font-semibold text-gold-deep" data-testid="open-summary" onClick={onPrint}>
+          Print / Save PDF summary
+        </button>
       </div>
 
       <p className="mt-6 text-sm leading-relaxed text-stone">{customerCopy.independence}</p>
+    </div>
+  );
+}
+
+function TariffComparison({
+  quote,
+  onSmartOffPeak,
+}: {
+  quote: Quote;
+  onSmartOffPeak: (on: boolean) => void;
+}) {
+  const smart = quote.tariffComparison.smartOffPeak;
+  const standard = quote.tariffComparison.standard;
+  return (
+    <div className="mt-6">
+      <p className="font-semibold">Tariff</p>
+      <div className="mt-2 grid gap-2 sm:grid-cols-2" role="group" aria-label="Tariff comparison">
+        <button
+          type="button"
+          data-testid="tariff-standard"
+          aria-pressed={!quote.savings.smartOffPeak}
+          onClick={() => onSmartOffPeak(false)}
+          className={`rounded-2xl border px-4 py-3 text-left text-sm ${!quote.savings.smartOffPeak ? "border-ink bg-ink text-paper" : "border-line bg-card"}`}
+        >
+          <span className="block font-semibold">Standard tariff and SEG</span>
+          <span className="mt-1 block">About {gbp(standard.firstYearSavingPounds)} in year one</span>
+          <span className="mt-1 block text-xs opacity-80">
+            {standard.payback.centralYears === null ? "Payback not available" : `Central payback ${yearsLabel(standard.payback.centralYears)}`}
+          </span>
+        </button>
+        <button
+          type="button"
+          data-testid="tariff-smart"
+          aria-pressed={quote.savings.smartOffPeak}
+          disabled={!smart}
+          onClick={() => onSmartOffPeak(true)}
+          className={`rounded-2xl border px-4 py-3 text-left text-sm disabled:opacity-50 ${quote.savings.smartOffPeak ? "border-ink bg-ink text-paper" : "border-line bg-card"}`}
+        >
+          <span className="block font-semibold">Smart off-peak battery tariff</span>
+          {smart ? (
+            <>
+              <span className="mt-1 block">About {gbp(smart.firstYearSavingPounds)} in year one</span>
+              <span className="mt-1 block text-xs opacity-80">
+                {smart.payback.centralYears === null ? "Payback not available" : `Central payback ${yearsLabel(smart.payback.centralYears)}`}
+              </span>
+            </>
+          ) : (
+            <span className="mt-1 block">Add a battery to charge it overnight.</span>
+          )}
+        </button>
+      </div>
+      {smart && quote.tariffComparison.extraAnnualSavingPounds > 0 ? (
+        <p className="mt-2 text-sm text-stone" data-testid="tariff-delta">
+          The smart overnight rate is about {gbp(quote.tariffComparison.extraAnnualSavingPounds)} more in year one
+          {quote.tariffComparison.paybackImprovementYears && quote.tariffComparison.paybackImprovementYears > 0
+            ? `, and the central payback is about ${yearsLabel(quote.tariffComparison.paybackImprovementYears)} shorter.`
+            : "."}
+        </p>
+      ) : (
+        <p className="mt-2 text-sm text-stone">
+          Overnight charging is priced at {pence(DEFAULT_CONFIG.tariffs.offPeakPoundsPerKwh)}, against an import rate of {pence(DEFAULT_CONFIG.tariffs.importPoundsPerKwh)}. Only the gap is counted as a saving.
+        </p>
+      )}
     </div>
   );
 }

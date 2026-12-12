@@ -4,6 +4,7 @@ import { customerCopy } from "../copy.js";
 import { EstimatorError } from "../errors.js";
 import { civilDateIso, formatPence, roundPounds, roundToStep } from "../money.js";
 import { analyseRoof, type RoofAnalysis } from "../roof/analyse.js";
+import type { CompassOrientation } from "../solar/geometry.js";
 import type { BuildingInsights } from "../solar/types.js";
 import {
   batteryBandForBedrooms,
@@ -13,7 +14,8 @@ import {
   solarInstallPrice,
   type BatteryPricingMode,
 } from "./battery.js";
-import { calculateSavings, type SavingsBreakdown } from "./savings.js";
+import { illustrativeMonthlyPayment, type FinanceExample } from "./finance.js";
+import { calculateSavings, type SavingsBreakdown, type SavingsInput } from "./savings.js";
 import { vatLabel, vatRateForDate } from "./vat.js";
 
 export interface QuoteRequest {
@@ -26,9 +28,22 @@ export interface QuoteRequest {
   /** Omit to use the recommended band. */
   batteryKwh?: number;
   smartOffPeak: boolean;
+  /** Raises daytime self-consumption. It does not add kWh. */
+  workFromHome?: boolean;
+  /** Usable slopes to leave out. Omit to use every worthwhile slope. */
+  disabledOrientations?: CompassOrientation[];
   /** Civil date YYYY-MM-DD. Defaults to today in Europe/London. */
   asOf?: string;
   config?: ConfigOverride;
+}
+
+export interface TariffComparison {
+  standard: SavingsBreakdown;
+  /** Null when the quote has no battery to charge overnight. */
+  smartOffPeak: SavingsBreakdown | null;
+  extraAnnualSavingPounds: number;
+  /** How many years shorter the central payback is on the smart tariff. */
+  paybackImprovementYears: number | null;
 }
 
 export interface QuoteBattery {
@@ -65,6 +80,13 @@ export interface Quote {
   battery: QuoteBattery | null;
   price: QuotePrice;
   savings: SavingsBreakdown;
+  tariffComparison: TariffComparison;
+  finance: {
+    apr: number;
+    examples: FinanceExample[];
+    disclaimer: string;
+  };
+  workFromHome: boolean;
   disclosures: string[];
   assumptions: string[];
   hardwareNote: string;
@@ -100,6 +122,7 @@ function priceBand(
 function assumptionLines(config: EstimatorConfig, asOf: string, quote: {
   battery: QuoteBattery | null;
   smartOffPeak: boolean;
+  workFromHome: boolean;
   mode: Quote["mode"];
 }): string[] {
   const tariffs = config.tariffs;
@@ -132,6 +155,9 @@ function assumptionLines(config: EstimatorConfig, asOf: string, quote: {
       "The suggested battery follows the solar size: up to 4 kWp small, over 4 to 6 kWp medium, over 6 to 8 kWp large, and over 8 kWp extra large. The installer confirms the final size at survey.",
     );
   }
+  if (quote.workFromHome && quote.mode !== "battery-only") {
+    lines.push("Work from home raises the share of solar used during the day.");
+  }
   if (quote.smartOffPeak) {
     lines.push(
       `Smart off-peak charging uses an overnight rate of ${formatPence(tariffs.offPeakPoundsPerKwh)} per kWh. Only the gap against the import rate is counted as a saving.`,
@@ -142,6 +168,46 @@ function assumptionLines(config: EstimatorConfig, asOf: string, quote: {
     );
   }
   return lines;
+}
+
+function compareTariffs(
+  input: Omit<SavingsInput, "smartOffPeak">,
+  price: { low: number; central: number; high: number },
+  config: EstimatorConfig,
+  withSmart: boolean,
+  selectedSmart: boolean,
+): { savings: SavingsBreakdown; comparison: TariffComparison } {
+  const standard = calculateSavings({ ...input, smartOffPeak: false }, price, config);
+  const smartOffPeak = withSmart
+    ? calculateSavings({ ...input, smartOffPeak: true }, price, config)
+    : null;
+  const savings = selectedSmart && smartOffPeak ? smartOffPeak : standard;
+  const standardYears = standard.payback.centralYears;
+  const smartYears = smartOffPeak?.payback.centralYears ?? null;
+  return {
+    savings,
+    comparison: {
+      standard,
+      smartOffPeak,
+      extraAnnualSavingPounds: smartOffPeak
+        ? roundPounds(smartOffPeak.firstYearSavingPounds - standard.firstYearSavingPounds)
+        : 0,
+      paybackImprovementYears:
+        smartOffPeak && standardYears !== null && smartYears !== null
+          ? Math.round((standardYears - smartYears) * 10) / 10
+          : null,
+    },
+  };
+}
+
+function financeFor(centralIncVat: number, config: EstimatorConfig): Quote["finance"] {
+  return {
+    apr: config.finance.exampleApr,
+    examples: config.finance.termsYears.map((years) =>
+      illustrativeMonthlyPayment(centralIncVat, config.finance.exampleApr, years),
+    ),
+    disclaimer: customerCopy.financeDisclaimer,
+  };
 }
 
 export function createQuote(request: QuoteRequest): Quote {
@@ -180,16 +246,19 @@ export function createQuote(request: QuoteRequest): Quote {
       recommendedKwh: recommended.defaultKwh,
       recommendedBandId: recommended.id,
     };
-    const savings = calculateSavings(
+    const priced = { low: band.lowIncVat, central: price.totalIncVat, high: band.highIncVat };
+    const compared = compareTariffs(
       {
         annualGenerationKwh: 0,
         annualUsageKwh: request.annualUsageKwh,
         batteryKwh: usableKwh,
-        smartOffPeak: request.smartOffPeak,
         batteryOnly: true,
+        workFromHome: false,
       },
-      { low: band.lowIncVat, central: price.totalIncVat, high: band.highIncVat },
+      priced,
       config,
+      true,
+      request.smartOffPeak,
     );
     const bedroomLabel = request.bedrooms >= 6 ? "6 or more bedrooms" : `${request.bedrooms} bedroom`;
     return {
@@ -201,11 +270,15 @@ export function createQuote(request: QuoteRequest): Quote {
       roof: null,
       battery,
       price,
-      savings,
+      savings: compared.savings,
+      tariffComparison: compared.comparison,
+      finance: financeFor(price.displayCentralIncVat, config),
+      workFromHome: false,
       disclosures: [customerCopy.estimateDisclaimer, customerCopy.independence],
       assumptions: assumptionLines(config, asOf, {
         battery,
         smartOffPeak: request.smartOffPeak,
+        workFromHome: false,
         mode: "battery-only",
       }),
       hardwareNote: customerCopy.hardwareNote,
@@ -217,7 +290,9 @@ export function createQuote(request: QuoteRequest): Quote {
     throw new EstimatorError("INSIGHTS", "Roof insights are required for a solar estimate.");
   }
 
-  const roof = analyseRoof(request.insights, request.annualUsageKwh, request.panelCount, config);
+  const roof = analyseRoof(request.insights, request.annualUsageKwh, request.panelCount, config, {
+    disabledOrientations: request.disabledOrientations,
+  });
   const solarExVat = solarInstallPrice(roof.kwp, config.solar.fixedPounds, config.solar.perKwpPounds);
   let battery: QuoteBattery | null = null;
   let batteryExVat = 0;
@@ -249,16 +324,19 @@ export function createQuote(request: QuoteRequest): Quote {
     totalIncVat: applyVat(totalExVat, vatRate),
     ...band,
   };
-  const savings = calculateSavings(
+  const workFromHome = Boolean(request.workFromHome);
+  const compared = compareTariffs(
     {
       annualGenerationKwh: roof.annualGenerationKwh,
       annualUsageKwh: request.annualUsageKwh,
       batteryKwh: battery?.usableKwh ?? 0,
-      smartOffPeak: request.smartOffPeak && Boolean(battery),
       batteryOnly: false,
+      workFromHome,
     },
     { low: band.lowIncVat, central: price.totalIncVat, high: band.highIncVat },
     config,
+    Boolean(battery),
+    request.smartOffPeak && Boolean(battery),
   );
 
   const usageText = Math.round(request.annualUsageKwh).toLocaleString("en-GB");
@@ -276,11 +354,15 @@ export function createQuote(request: QuoteRequest): Quote {
     roof,
     battery,
     price,
-    savings,
+    savings: compared.savings,
+    tariffComparison: compared.comparison,
+    finance: financeFor(price.displayCentralIncVat, config),
+    workFromHome,
     disclosures: [customerCopy.estimateDisclaimer, customerCopy.independence],
     assumptions: assumptionLines(config, asOf, {
       battery,
       smartOffPeak: request.smartOffPeak && Boolean(battery),
+      workFromHome,
       mode: "solar",
     }),
     hardwareNote: customerCopy.hardwareNote,

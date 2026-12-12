@@ -34,7 +34,7 @@ Package entry points:
 }
 ```
 
-Do not import `./live` from a mobile or browser bundle. It is the Google fetch, and it expects the key as an argument from the server environment.
+Do not import `./live` from a mobile or browser bundle. It holds the Google Solar fetch and the ElectraLink QuoteRight fetch. Both take credentials as arguments from the server environment.
 
 ## Environment variables
 
@@ -54,7 +54,36 @@ Live behaviour:
 3. Any other non-OK status becomes `SOLAR_UPSTREAM`.
 4. The JSON body is parsed with `parseBuildingInsights`. Extra Google fields, including `financialAnalyses`, are ignored. We do not price from Google's finance model.
 
-Suggested yearly use in live mode is 3,700 kWh and 3 bedrooms, because the Solar API does not know the household. The homeowner edits the kWh figure. Do not fill that gap with ElectraLink or an MPAN lookup inside this flow.
+Suggested yearly use in live solar mode is 3,700 kWh and 3 bedrooms, because the Solar API does not know the household. The homeowner can type a figure, or consent to a separate ElectraLink usage check. That check is described below. Its result is a number of kWh passed into `createQuote`. It is never placed in a generative prompt.
+
+## ElectraLink QuoteRight usage lookup
+
+`POST /api/usage/electralink` is the only place that talks to ElectraLink. It runs on the server. The browser sends a postcode, the selected address, a consent flag, and an email when email is required. It receives annual consumption, a meter type, and a meter reference masked to the last four digits.
+
+```json
+{
+  "eacKwh": 3840,
+  "meterType": "smart",
+  "maskedMpan": "•••• •••• 4821",
+  "source": "electralink_mock",
+  "postcode": "SE12 0QA",
+  "addressLabel": "2 Coopers Lane, London, SE12 0QA"
+}
+```
+
+`source` is `electralink_mock` until `ELECTRALINK_ENABLED=true` and the client id, secret, and API URL are set. Then it is `electralink_live`. Demo postcodes `SE12 0QA`, `ME14 4HH`, and `ME14 5DY` return sample readings at no cost.
+
+Rules Hotshot must keep:
+
+- Deploy this route in the UK. Use a London region such as `eu-west-2`, or another UK server. Do not send the lookup through a non-UK host.
+- The returned kWh is an input to `createQuote` only. Do not place ElectraLink fields, meter numbers, or the raw upstream body in a generative model prompt.
+- Never log, return, or print a full meter number. `maskMpan` keeps the last four digits. The printed summary may say "meter ending 4821". It must not show the rest.
+- A live lookup costs £1.14. `REQUIRE_EMAIL_BEFORE_ELECTRALINK` defaults to true so a casual visit cannot fire one. The homeowner also has to tick the consent line. Set the flag to `false` only for a local demo.
+- The consent line is fixed: "I confirm I'm the bill payer or authorised at this address and consent to LuminAsset checking my annual electricity usage via ElectraLink".
+
+`GET /api/usage/electralink` returns `{ requireEmail, source, lookupPricePence }` and does not call ElectraLink.
+
+The live client posts client credentials to `{ELECTRALINK_API_URL}{ELECTRALINK_TOKEN_PATH}` (default `/oauth/token`) and then posts `{ postcode, address }` to `{ELECTRALINK_API_URL}{ELECTRALINK_EAC_PATH}` (default `/quoteright/v1/consumption`). Point those paths at the QuoteRight contract you signed. The adapter reads `eac_kwh` (or `eac` / `estimated_annual_consumption`), `meter_type`, and `mpan`, then discards the raw payload.
 
 ## Embed in App v2 or the website
 
@@ -71,10 +100,11 @@ The flow is one page:
 1. Postcode and address. No account.
 2. Aerial map with a fixed centre crosshair. Dragging moves the photo, not the crosshair.
 3. A short "Finding your home / Reading the roof slopes" sequence while `/api/solar/insights` runs.
-4. Plain-English slopes, an inline kWh editor, unused north-facing slopes behind a toggle, and a battery-only path by bedrooms.
-5. Panel count, with or without battery, battery size, optional off-peak charging, and "Explain the savings".
+4. Plain-English slopes the homeowner can switch on or off, an inline kWh editor, an optional ElectraLink usage check, lifestyle chips (EV, heat pump, work from home), unused north-facing slopes behind a toggle, and a battery-only path by bedrooms.
+5. Panel count, with or without battery, battery size, standard tariff versus a smart off-peak battery tariff, cash or indicative monthly figures, and "Explain the savings".
 6. A dismissible "Save your estimate" card. It does not cover the price with a blocking overlay.
-7. £120 site survey, or a free check of a quote they already have.
+7. A one-page print summary: postcode, roof faces, system, price range, savings, the £120 survey, the free quote check, the estimate disclaimer, and the independence line.
+8. £120 site survey, or a free check of a quote they already have.
 
 The WebView does not need the Google key. The page talks to your origin, and the origin holds the key.
 

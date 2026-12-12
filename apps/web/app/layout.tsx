@@ -16,12 +16,13 @@ export const metadata: Metadata = {
   title: "Solar estimate | LuminAsset",
   description:
     "An installer-neutral solar estimate from your roof and your yearly electricity use. Market prices, not a fixed package.",
+  icons: { icon: "/luminasset-logo.jpg" },
 };
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#14110e",
+  themeColor: "#0b0b0c",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

@@ -84,6 +84,14 @@ export interface SavingsModelConfig {
   cautiousSavingFactor: number;
   /** Stop adding panels once generation reaches this share of yearly use. */
   usageCoverTarget: number;
+  /** Extra daytime self-consumption when someone is home through the day. */
+  workFromHomeSelfUseBoost: number;
+}
+
+export interface FinanceConfig {
+  /** Illustrative example rate. This is not an offer. */
+  exampleApr: number;
+  termsYears: number[];
 }
 
 export interface EstimatorConfig {
@@ -94,6 +102,7 @@ export interface EstimatorConfig {
   bands: BatteryBand[];
   batteryOptions: BatteryOption[];
   savings: SavingsModelConfig;
+  finance: FinanceConfig;
   /** Fallback module size when a Solar API payload omits panel capacity. */
   fallbackPanelWatts: number;
 }
@@ -157,6 +166,11 @@ export const DEFAULT_CONFIG: EstimatorConfig = {
     goodSavingFactor: 1.08,
     cautiousSavingFactor: 0.85,
     usageCoverTarget: 0.92,
+    workFromHomeSelfUseBoost: 0.12,
+  },
+  finance: {
+    exampleApr: 0.069,
+    termsYears: [5, 10],
   },
   fallbackPanelWatts: 450,
 };
@@ -179,6 +193,7 @@ export function resolveConfig(override?: ConfigOverride): EstimatorConfig {
     solar: { ...DEFAULT_CONFIG.solar, ...override.solar },
     battery: { ...DEFAULT_CONFIG.battery, ...override.battery },
     savings: { ...DEFAULT_CONFIG.savings, ...override.savings },
+    finance: { ...DEFAULT_CONFIG.finance, ...override.finance },
     bands: override.bands ?? DEFAULT_CONFIG.bands,
     batteryOptions: override.batteryOptions ?? DEFAULT_CONFIG.batteryOptions,
   };

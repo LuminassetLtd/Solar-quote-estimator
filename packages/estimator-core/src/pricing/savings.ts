@@ -8,6 +8,8 @@ export interface SavingsInput {
   smartOffPeak: boolean;
   /** Battery-only shifts overnight electricity. It has no solar generation. */
   batteryOnly: boolean;
+  /** Someone is home in the daytime, so more solar is used as it is generated. */
+  workFromHome?: boolean;
 }
 
 export interface PaybackBand {
@@ -90,10 +92,14 @@ export function calculateSavings(
     }
   } else if (generation > 0) {
     const ratio = usage / generation;
+    const daytimeBoost = input.workFromHome ? model.workFromHomeSelfUseBoost : 0;
+    const selfUseCap = input.workFromHome
+      ? Math.min(0.75, model.selfUseMax + model.workFromHomeSelfUseBoost)
+      : model.selfUseMax;
     const selfUseFraction = clamp(
-      model.selfUseBase + model.selfUsePerUsageRatio * Math.min(ratio, 2),
+      model.selfUseBase + model.selfUsePerUsageRatio * Math.min(ratio, 2) + daytimeBoost,
       model.selfUseMin,
-      model.selfUseMax,
+      selfUseCap,
     );
     const directSelf = generation * selfUseFraction;
     let batterySelf = 0;
@@ -106,7 +112,8 @@ export function calculateSavings(
       );
       batterySelf = storedToday * 365 * model.seasonalAvailability;
       if (input.smartOffPeak) {
-        const spare = Math.max(0, batteryKwh * model.batterySolarFill - storedToday);
+        const averageSolarFill = storedToday * model.seasonalAvailability;
+        const spare = Math.max(0, batteryKwh * model.batterySolarFill - averageSolarFill);
         const unmet = Math.max(0, usage / 365 - (directSelf + batterySelf) / 365);
         const shifted = Math.min(spare, unmet) * config.battery.roundTripEfficiency;
         offPeakKwh = roundPounds(Math.max(0, shifted) * 365);

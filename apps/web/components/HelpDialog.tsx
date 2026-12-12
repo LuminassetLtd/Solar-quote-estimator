@@ -24,7 +24,7 @@ export function HelpDialog({ onClose }: { onClose: () => void }) {
         </div>
         <div className="mt-4 space-y-3 text-sm leading-relaxed text-stone">
           <p>Enter a postcode, pick the address, then drag the map so the crosshair sits on the roof. No sign-up and no personal details are needed to see the numbers.</p>
-          <p>We read the roof slopes, keep the ones that face the sun, and size the panels to the yearly electricity use you enter. North-facing slopes are left out. You can change the panel count, add or remove a battery, and switch on overnight charging.</p>
+          <p>We read the roof slopes, keep the ones that face the sun, and size the panels to the yearly electricity use you enter. Tap a sunny slope to leave it out. North-facing slopes stay unused. You can add an EV charger, a heat pump, or work from home, then compare a standard tariff with a smart overnight battery tariff.</p>
           <p>{customerCopy.estimateDisclaimer}</p>
           <p>{customerCopy.independence}</p>
           <p>

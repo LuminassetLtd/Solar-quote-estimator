@@ -18,6 +18,9 @@ export {
   ILLUSTRATIVE_PANEL_BRANDS,
 } from "./copy.js";
 export { EstimatorError } from "./errors.js";
+export { maskMpan, meterEnding, redactSensitive, verifiedUsageLabel } from "./usage/mask.js";
+export { lookupMockUsage, USAGE_LOOKUP_PRICE_PENCE, usageConsentText, assertUsageConsent } from "./usage/lookup.js";
+export type { MeterType, UsageLookupInput, UsageLookupResult, UsageSource } from "./usage/lookup.js";
 export { validateLead } from "./leads.js";
 export type { LeadKind, LeadRequest, ValidatedLead, LeadEstimateSummary } from "./leads.js";
 export { civilDateIso, formatPence, formatUkDate, roundPounds, roundToStep } from "./money.js";
@@ -29,7 +32,11 @@ export {
 } from "./pricing/battery.js";
 export type { BatteryPricingMode } from "./pricing/battery.js";
 export { createQuote } from "./pricing/quote.js";
-export type { Quote, QuoteBattery, QuotePrice, QuoteRequest } from "./pricing/quote.js";
+export type { Quote, QuoteBattery, QuotePrice, QuoteRequest, TariffComparison } from "./pricing/quote.js";
+export { illustrativeMonthlyPayment } from "./pricing/finance.js";
+export type { FinanceExample } from "./pricing/finance.js";
+export { lifestyleAnnualUsage, LIFESTYLE_LOADS } from "./pricing/lifestyle.js";
+export type { LifestyleFlags } from "./pricing/lifestyle.js";
 export { calculateSavings } from "./pricing/savings.js";
 export type { PaybackBand, SavingsBreakdown } from "./pricing/savings.js";
 export { vatLabel, vatRateForDate, vatRateForInstant } from "./pricing/vat.js";
@@ -37,6 +44,7 @@ export { analyseRoof, roofSchematic, usablePanels } from "./roof/analyse.js";
 export type {
   OrientationGroup,
   RoofAnalysis,
+  RoofControls,
   RoofSchematic,
   RoofSlope,
   SelectedPanel,
