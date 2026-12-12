@@ -25,6 +25,7 @@ export function HelpDialog({ onClose }: { onClose: () => void }) {
         <div className="mt-4 space-y-3 text-sm leading-relaxed text-stone">
           <p>Enter a postcode, pick the address, then drag the map so the crosshair sits on the roof. No sign-up and no personal details are needed to see the numbers.</p>
           <p>We read the roof slopes, keep the ones that face the sun, and size the panels to the yearly electricity use you enter. Tap a sunny slope to leave it out. North-facing slopes stay unused. You can add an EV charger, a heat pump, or work from home, then compare a standard tariff with a smart overnight battery tariff.</p>
+          <p>A postcode also starts desktop checks for the energy certificate, conservation and listed-building constraints, and flood zone. They are indicative. The site survey confirms the property.</p>
           <p>{customerCopy.estimateDisclaimer}</p>
           <p>{customerCopy.independence}</p>
           <p>

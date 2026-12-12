@@ -7,9 +7,10 @@ import {
   type AddressRecord,
   type CompassOrientation,
   type Quote,
+  type SiteChecks,
   type SolarInsightsEnvelope,
 } from "@luminasset/estimator-core";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { RoofDiagram } from "./RoofDiagram";
 import { RoofMap } from "./RoofMap";
 import { HelpDialog } from "./HelpDialog";
@@ -21,6 +22,7 @@ import { PinStep } from "./steps/PinStep";
 import { RoofStep } from "./steps/RoofStep";
 import { StartStep } from "./steps/StartStep";
 import { SummarySheet } from "./steps/SummarySheet";
+import { SiteChecksCard } from "./SiteChecksCard";
 
 type Step = "start" | "pin" | "analysing" | "roof" | "estimate" | "summary" | "survey" | "check" | "thanks";
 
@@ -59,6 +61,10 @@ export function QuoteFlow() {
   const [saveReady, setSaveReady] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [thanksKind, setThanksKind] = useState<"site-survey" | "quote-check">("site-survey");
+  const [siteChecks, setSiteChecks] = useState<SiteChecks | null>(null);
+  const [siteChecksPending, setSiteChecksPending] = useState(false);
+  const [epcLmk, setEpcLmk] = useState<string | null>(null);
+  const siteRequest = useRef(0);
 
   const usageKwh = lifestyleAnnualUsage(baseUsageKwh, { evCharger, heatPump });
 
@@ -121,6 +127,9 @@ export function QuoteFlow() {
             : "Enter a UK postcode, for example SE12 0QA.",
         );
       }
+      if (json.normalisedPostcode) {
+        void loadSiteChecks({ postcode: json.normalisedPostcode });
+      }
     } catch {
       setSearchError("Address search didn't respond. Please try again.");
     } finally {
@@ -146,6 +155,34 @@ export function QuoteFlow() {
     setIncludeBattery(true);
     setShowUnused(false);
     setStep("pin");
+    void loadSiteChecks({
+      postcode: next.postcode,
+      address: next.label,
+      latitude: next.latitude,
+      longitude: next.longitude,
+    });
+  }
+
+  async function loadSiteChecks(params: { postcode: string; address?: string; latitude?: number; longitude?: number }) {
+    const requestId = siteRequest.current + 1;
+    siteRequest.current = requestId;
+    setSiteChecksPending(true);
+    const query = new URLSearchParams({ postcode: params.postcode });
+    if (params.address) query.set("address", params.address);
+    if (typeof params.latitude === "number") query.set("lat", String(params.latitude));
+    if (typeof params.longitude === "number") query.set("lng", String(params.longitude));
+    try {
+      const response = await fetch(`/api/site-checks?${query.toString()}`);
+      const json = (await response.json()) as SiteChecks;
+      if (requestId !== siteRequest.current) return;
+      if (!response.ok || !json.epc || !json.heritage || !json.flood) return;
+      setSiteChecks(json);
+      setEpcLmk(null);
+    } catch {
+      if (requestId === siteRequest.current) setSiteChecks(null);
+    } finally {
+      if (requestId === siteRequest.current) setSiteChecksPending(false);
+    }
   }
 
   async function confirmRoof() {
@@ -195,7 +232,15 @@ export function QuoteFlow() {
     setBatteryKwh(null);
     setSaveDismissed(false);
     setSaveForced(false);
+    setSiteChecks(null);
+    setSiteChecksPending(false);
+    setEpcLmk(null);
+    siteRequest.current += 1;
   }
+
+  const siteChecksCard = (
+    <SiteChecksCard checks={siteChecks} pending={siteChecksPending} selectedLmk={epcLmk} onSelectLmk={setEpcLmk} />
+  );
 
   const showSave = step === "estimate" && (saveForced || (saveReady && !saveDismissed));
   const mapCenter = step === "start" ? HERO_PIN : pin;
@@ -337,6 +382,7 @@ export function QuoteFlow() {
             onSurvey={() => setStep("survey")}
             onQuoteCheck={() => setStep("check")}
             onPrint={() => setStep("summary")}
+            siteChecks={siteChecksCard}
             evCharger={evCharger}
             heatPump={heatPump}
             workFromHome={workFromHome}
@@ -379,6 +425,7 @@ export function QuoteFlow() {
             onSurvey={() => setStep("survey")}
             onQuoteCheck={() => setStep("check")}
             verifiedLabel={verifiedLabel}
+            siteChecks={siteChecksCard}
           />
         ) : null}
         {step === "survey" ? (

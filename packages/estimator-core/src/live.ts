@@ -3,6 +3,8 @@ import { parseBuildingInsights } from "./solar/parse.js";
 import type { BuildingInsights, ImageryQuality } from "./solar/types.js";
 export { fetchElectraLinkUsage, safeUsageError } from "./usage/liveFetch.js";
 export type { ElectraLinkCredentials, LiveUsageOptions } from "./usage/liveFetch.js";
+export { epcAuthorizationHeader, runSiteChecks } from "./site/lookup.js";
+export type { SiteCheckEnv, SiteCheckInput, SiteCheckOptions } from "./site/lookup.js";
 
 const DEFAULT_BASE = "https://solar.googleapis.com/v1";
 const QUALITIES: ImageryQuality[] = ["HIGH", "MEDIUM", "LOW"];

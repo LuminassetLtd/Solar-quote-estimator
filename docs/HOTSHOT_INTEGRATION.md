@@ -44,6 +44,8 @@ Set these on the Next.js server (or your own backend), never in the app binary.
 | --- | --- | --- |
 | `GOOGLE_SOLAR_API_KEY` | empty | Empty: sample roofs, no Google spend. Set: `buildingInsights:findClosest` for the pinned latitude and longitude. |
 | `SOLAR_API_BASE_URL` | `https://solar.googleapis.com/v1` | Passed through only if you call `fetchClosestBuilding` with `baseUrl`. The route uses the default host. |
+| `EPC_API_TOKEN` | empty | Empty: EPC block returns `status: "unconfigured"` and the other checks still run. Set: domestic EPC search. Server only. Use the already-base64 Basic credential, or the raw key together with `EPC_API_EMAIL`. |
+| `EPC_API_EMAIL` | empty | When set, the server sends `Basic` of `email:EPC_API_TOKEN`. Never put either value in the browser. |
 
 Enable the Solar API on the Google Cloud project, restrict the key to that API, and restrict it by server IP. The route never returns the key. Upstream errors are rewritten as `{ "error": { "code", "message" } }` and the message does not include the request URL.
 
@@ -84,6 +86,48 @@ Rules Hotshot must keep:
 `GET /api/usage/electralink` returns `{ requireEmail, source, lookupPricePence }` and does not call ElectraLink.
 
 The live client posts client credentials to `{ELECTRALINK_API_URL}{ELECTRALINK_TOKEN_PATH}` (default `/oauth/token`) and then posts `{ postcode, address }` to `{ELECTRALINK_API_URL}{ELECTRALINK_EAC_PATH}` (default `/quoteright/v1/consumption`). Point those paths at the QuoteRight contract you signed. The adapter reads `eac_kwh` (or `eac` / `estimated_annual_consumption`), `meter_type`, and `mpan`, then discards the raw payload.
+
+## Site and property checks
+
+`GET /api/site-checks?postcode=SE12%200QA&address=2%20Coopers%20Lane&lat=51.436&lng=0.021` runs when a postcode is looked up. `address`, `lat` and `lng` are optional. Missing coordinates are filled from `https://api.postcodes.io`. Each register has its own six-second timeout. A failure in one register does not blank the others. There is no generative step.
+
+```json
+{
+  "postcode": "SE12 0QA",
+  "latitude": 51.435976,
+  "longitude": 0.021373,
+  "epc": {
+    "status": "unconfigured",
+    "note": "EPC lookup activates automatically once EPC_API_TOKEN is set on the server",
+    "match": null,
+    "addresses": []
+  },
+  "heritage": {
+    "status": "ok",
+    "inConservationArea": false,
+    "conservationAreaNames": [],
+    "isListedOrNearListed": false,
+    "listedBuildingNames": [],
+    "inNationalPark": false,
+    "inAonb": false,
+    "hasArticle4": true,
+    "planningNote": "An Article 4 direction applies here. Check permitted development and local planning rules before installation."
+  },
+  "flood": {
+    "status": "ok",
+    "floodZone": "Zone 1 (Low risk)",
+    "nearbyFloodAreas": { "count": 1, "names": ["River Quaggy at Chinbrook, Mottingham and Eltham"] },
+    "floodNote": "Flood Zone 1, a lower risk of flooding from rivers and the sea. The site survey still confirms the property."
+  },
+  "attribution": "Sources: UK EPC Register (DLUHC), Planning Data UK, Environment Agency. Indicative desktop checks only; partner installer site survey confirms final suitability."
+}
+```
+
+When `EPC_API_TOKEN` is set, `epc.status` becomes `ok`, `not_found` or `unavailable`. `epc.addresses` lists the certificates at that postcode so the homeowner can pick the right one. `epc.match` is the best address match. Each certificate includes `currentEnergyRating`, `potentialEnergyRating`, `currentEnergyEfficiency`, `potentialEnergyEfficiency`, `propertyType`, `builtForm`, `totalFloorAreaSqm`, `roofDescription`, `mainheatDescription`, `photoSupply`, `solarPvRecorded`, `lodgementDate`, `lmkKey` and `address`.
+
+Heritage comes from Planning Data UK datasets for conservation areas, listed buildings (including a 30 metre buffer), national parks, Areas of Outstanding Natural Beauty and Article 4 directions. Flood zone comes from the `flood-risk-zone` dataset. An empty result is Zone 1. Nearby flood-area names come from the Environment Agency flood-monitoring API within 0.5 km. `floodZone` is `Zone 1 (Low risk)`, `Zone 2 (Medium risk)`, `Zone 3 (High risk)` or `Check manually`.
+
+The same object is shown on the estimate and on the printed summary. Hotshot can store this JSON beside the quote. Do not send it to a generative model.
 
 ## Embed in App v2 or the website
 

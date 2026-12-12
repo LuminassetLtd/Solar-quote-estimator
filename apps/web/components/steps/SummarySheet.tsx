@@ -1,6 +1,7 @@
 "use client";
 
 import { customerCopy, type Quote } from "@luminasset/estimator-core";
+import type { ReactNode } from "react";
 import { gbp, kwh, yearsLabel } from "@/lib/format";
 
 export function SummarySheet({
@@ -11,6 +12,7 @@ export function SummarySheet({
   onSurvey,
   onQuoteCheck,
   verifiedLabel,
+  siteChecks,
 }: {
   quote: Quote;
   addressLabel: string | null;
@@ -19,6 +21,7 @@ export function SummarySheet({
   onSurvey: () => void;
   onQuoteCheck: () => void;
   verifiedLabel?: string | null;
+  siteChecks?: ReactNode;
 }) {
   const roof = quote.roof;
   const payback = quote.savings.payback;
@@ -106,6 +109,8 @@ export function SummarySheet({
           </p>
         ) : null}
       </section>
+
+      {siteChecks}
 
       <section className="mt-5 space-y-2 text-sm">
         <p className="font-semibold">{customerCopy.surveyTitle}</p>

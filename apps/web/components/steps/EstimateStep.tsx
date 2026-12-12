@@ -26,6 +26,7 @@ export function EstimateStep({
   onSave,
   savePrompt,
   onPrint,
+  siteChecks,
   evCharger,
   heatPump,
   workFromHome,
@@ -47,6 +48,7 @@ export function EstimateStep({
   onSave: () => void;
   savePrompt?: ReactNode;
   onPrint: () => void;
+  siteChecks?: ReactNode;
   evCharger: boolean;
   heatPump: boolean;
   workFromHome: boolean;
@@ -237,6 +239,8 @@ export function EstimateStep({
         {explain ? "Hide the savings" : "Explain the savings"}
       </button>
       {explain ? <Explain quote={quote} /> : null}
+
+      {siteChecks}
 
       <div className="mt-8 space-y-3">
         <GoldButton type="button" className="w-full" data-testid="book-survey" onClick={onSurvey}>

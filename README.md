@@ -52,6 +52,8 @@ Copy `.env.example` to `apps/web/.env.local`.
 | `ELECTRALINK_CLIENT_ID` | Live only | QuoteRight client id. Server only. |
 | `ELECTRALINK_CLIENT_SECRET` | Live only | QuoteRight client secret. Server only. Never commit it. |
 | `REQUIRE_EMAIL_BEFORE_ELECTRALINK` | No | Defaults to true. A lookup also needs the homeowner consent tick. |
+| `EPC_API_TOKEN` | No | Domestic EPC search on `GET /api/site-checks`. Server only. Unset: the EPC block says it is not configured, and planning and flood checks still run. |
+| `EPC_API_EMAIL` | No | With `EPC_API_TOKEN`, sent as the Basic user. Omit it when the token is already the base64 credential. |
 
 There is no address-lookup key. The demo postcode book lives in `packages/estimator-core`. Swap that route for Ideal Postcodes, OS Places, or the app's existing address service. The response shape is `AddressSearchResult`.
 
@@ -68,6 +70,7 @@ There is no address-lookup key. The demo postcode book lives in `packages/estima
 - The £120 site survey is never described as free. If the home is not suitable there is no charge, and the installer's own follow-up survey is free.
 - Hardware examples are illustrative brands only. GivEnergy is excluded. No installer is named.
 - Annual use is typed by the homeowner, taken from a typical figure for the number of bedrooms, or filled from ElectraLink QuoteRight after consent. The lookup is server-side (`POST /api/usage/electralink`). Demo mode returns sample readings for the three postcodes and does not spend the £1.14 live fee. The kWh figure goes only into the rules-based quote. The full meter number is never returned, logged, or printed. The screen and the PDF say "meter ending" plus the last four digits. Deploy the live route in a UK region.
+- `GET /api/site-checks` adds the energy certificate, conservation and listed-building constraints, and flood zone. Planning Data and the Environment Agency need no key. The EPC register runs only when `EPC_API_TOKEN` is set on the server. The same summary is on the estimate and the printed page.
 - Customer-facing copy is UK English and does not use an em dash. It does not name third-party design software.
 
 ## Next steps in the flow

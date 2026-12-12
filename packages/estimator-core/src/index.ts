@@ -18,6 +18,14 @@ export {
   ILLUSTRATIVE_PANEL_BRANDS,
 } from "./copy.js";
 export { EstimatorError } from "./errors.js";
+export {
+  EPC_UNCONFIGURED_NOTE,
+  FLOOD_ZONES,
+  SITE_CHECK_ATTRIBUTION,
+  displayedEpc,
+  matchEpcAddress,
+} from "./site/model.js";
+export type { EpcCertificate, EpcSection, FloodSection, HeritageSection, SiteChecks } from "./site/model.js";
 export { maskMpan, meterEnding, redactSensitive, verifiedUsageLabel } from "./usage/mask.js";
 export { lookupMockUsage, USAGE_LOOKUP_PRICE_PENCE, usageConsentText, assertUsageConsent } from "./usage/lookup.js";
 export type { MeterType, UsageLookupInput, UsageLookupResult, UsageSource } from "./usage/lookup.js";
