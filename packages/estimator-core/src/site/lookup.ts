@@ -7,7 +7,8 @@ import {
   chooseEpcMatch,
   emptyEpc,
   floodWithoutZone,
-  parseEpcPayload,
+  applyCertificateDetail,
+  parseEpcSearch,
   summariseFlood,
   summariseHeritage,
   unavailableHeritage,
@@ -26,16 +27,19 @@ const PLANNING_DATASETS = [
   "article-4-direction-area",
 ] as const;
 
+const EPC_API = "https://api.get-energy-performance-data.communities.gov.uk";
+
 export interface SiteCheckInput {
   postcode: string;
   address?: string;
+  /** GOV.UK certificate number when the homeowner has picked one result. */
+  certificateNumber?: string;
   latitude?: number | null;
   longitude?: number | null;
 }
 
 export interface SiteCheckEnv {
   EPC_API_TOKEN?: string;
-  EPC_API_EMAIL?: string;
 }
 
 export interface SiteCheckOptions {
@@ -61,7 +65,7 @@ export async function runSiteChecks(input: SiteCheckInput, options: SiteCheckOpt
   const geocoded = provided ?? (await geocodePostcode(fetchImpl, postcode, timeoutMs));
 
   const [epc, heritage, flood] = await Promise.all([
-    loadEpc(fetchImpl, postcode, input.address, env, timeoutMs),
+    loadEpc(fetchImpl, postcode, input.address, input.certificateNumber, env, timeoutMs),
     geocoded ? loadHeritage(fetchImpl, geocoded.latitude, geocoded.longitude, timeoutMs) : Promise.resolve(unavailableHeritage()),
     geocoded ? loadFlood(fetchImpl, geocoded.latitude, geocoded.longitude, timeoutMs) : Promise.resolve(floodWithoutZone(null)),
   ]);
@@ -77,42 +81,62 @@ export async function runSiteChecks(input: SiteCheckInput, options: SiteCheckOpt
   };
 }
 
-/** Basic credential for the EPC register. Null when the server has no token. */
+/** Bearer credential for the GOV.UK energy performance API. Null when unset. */
 export function epcAuthorizationHeader(env: SiteCheckEnv): string | null {
   const token = env.EPC_API_TOKEN?.trim();
   if (!token) return null;
-  const email = env.EPC_API_EMAIL?.trim();
-  const credential = email ? encodeBase64(`${email}:${token}`) : token;
-  return `Basic ${credential}`;
+  return `Bearer ${token}`;
 }
 
 async function loadEpc(
   fetchImpl: typeof fetch,
   postcode: string,
   address: string | undefined,
+  certificateNumber: string | undefined,
   env: SiteCheckEnv,
   timeoutMs: number,
 ): Promise<EpcSection> {
   const authorization = epcAuthorizationHeader(env);
   if (!authorization) return emptyEpc("unconfigured", EPC_UNCONFIGURED_NOTE);
+  const headers = { accept: "application/json", authorization };
   try {
-    const url = new URL("https://epc.opendatacommunities.org/api/v1/domestic/search");
-    url.searchParams.set("postcode", postcode);
-    url.searchParams.set("size", "25");
-    const payload = await fetchJson(fetchImpl, url, timeoutMs, {
-      accept: "application/json",
-      authorization,
-    });
-    const addresses = parseEpcPayload(payload);
+    const searchUrl = new URL(`${EPC_API}/api/domestic/search`);
+    searchUrl.searchParams.set("postcode", postcode);
+    const payload = await fetchJson(fetchImpl, searchUrl, timeoutMs, headers);
+    const addresses = parseEpcSearch(payload);
     if (addresses.length === 0) return emptyEpc("not_found", "No domestic EPC was found for this postcode.");
+    const picked =
+      (certificateNumber ? addresses.find((item) => item.lmkKey === certificateNumber) : undefined) ??
+      chooseEpcMatch(address, addresses);
+    const match = picked?.lmkKey ? await withCertificateDetail(fetchImpl, picked, headers, timeoutMs) : picked;
+    const filled = match
+      ? addresses.map((item) => (item.lmkKey && item.lmkKey === match.lmkKey ? match : item))
+      : addresses;
     return {
       status: "ok",
-      note: address?.trim() ? null : addresses.length > 1 ? "Several EPCs match this postcode. Choose the address." : null,
-      match: chooseEpcMatch(address, addresses),
-      addresses,
+      note: address?.trim() || certificateNumber ? null : filled.length > 1 ? "Several EPCs match this postcode. Choose the address." : null,
+      match: match ?? null,
+      addresses: filled,
     };
   } catch {
     return emptyEpc("unavailable", "The EPC register did not respond.");
+  }
+}
+
+async function withCertificateDetail(
+  fetchImpl: typeof fetch,
+  certificate: NonNullable<ReturnType<typeof chooseEpcMatch>>,
+  headers: Record<string, string>,
+  timeoutMs: number,
+) {
+  if (!certificate.lmkKey) return certificate;
+  try {
+    const url = new URL(`${EPC_API}/api/certificate`);
+    url.searchParams.set("certificate_number", certificate.lmkKey);
+    const payload = await fetchJson(fetchImpl, url, timeoutMs, headers);
+    return applyCertificateDetail(certificate, payload);
+  } catch {
+    return certificate;
   }
 }
 
@@ -207,10 +231,6 @@ function finitePair(
   if (typeof latitude !== "number" || typeof longitude !== "number") return null;
   if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
   return { latitude, longitude };
-}
-
-function encodeBase64(value: string): string {
-  return Buffer.from(value, "utf8").toString("base64");
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

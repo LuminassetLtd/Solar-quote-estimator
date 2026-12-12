@@ -4,29 +4,53 @@ import { epcAuthorizationHeader, runSiteChecks } from "../src/site/lookup.js";
 import {
   EPC_UNCONFIGURED_NOTE,
   FLOOD_ZONES,
+  applyCertificateDetail,
+  bandFromSap,
   displayedEpc,
   matchEpcAddress,
-  parseEpcPayload,
+  parseEpcSearch,
   summariseFlood,
   summariseHeritage,
 } from "../src/site/model.js";
 
 const TOKEN = "super-secret-epc-token";
+const EPC_HOST = "api.get-energy-performance-data.communities.gov.uk";
 
-const EPC_ROW = {
-  address: "2, Coopers Lane, London, SE12 0QA",
-  "current-energy-rating": "D",
-  "potential-energy-rating": "B",
-  "current-energy-efficiency": "62",
-  "potential-energy-efficiency": "84",
-  "property-type": "House",
-  "built-form": "Semi-Detached",
-  "total-floor-area": "98.5",
-  "roof-description": "Pitched, 270 mm loft insulation",
-  "mainheat-description": "Boiler and radiators, mains gas",
-  "photo-supply": "0",
-  "lodgement-date": "2021-04-12",
-  "lmk-key": "LMK-2",
+const SEARCH = {
+  data: [
+    {
+      addressLine1: "2 Coopers Lane",
+      addressLine2: "",
+      postTown: "London",
+      postcode: "SE12 0QA",
+      certificateNumber: "LMK-2",
+      currentEnergyEfficiencyBand: "D",
+      registrationDate: "2021-04-12",
+    },
+    {
+      addressLine1: "4 Coopers Lane",
+      postTown: "London",
+      postcode: "SE12 0QA",
+      certificateNumber: "LMK-4",
+      currentEnergyEfficiencyBand: "C",
+      registrationDate: "2019-01-02",
+    },
+  ],
+  pagination: { total: 2 },
+};
+
+const CERTIFICATE = {
+  data: {
+    current_energy_efficiency_band: "D",
+    energy_rating_current: 62,
+    energy_rating_potential: 84,
+    dwelling_type: "House",
+    built_form: "Semi-Detached",
+    total_floor_area: 98.5,
+    roof_description: "Pitched, 270 mm loft insulation",
+    mainheat_description: "Boiler and radiators, mains gas",
+    photo_supply: "0",
+  },
 };
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -46,26 +70,38 @@ function mockFetch(
 }
 
 describe("EPC parsing and address matching", () => {
-  it("maps register fields and treats a zero photo supply as no solar", () => {
-    const [certificate] = parseEpcPayload({ rows: [EPC_ROW, { ...EPC_ROW, address: "4 Coopers Lane", "lmk-key": "LMK-4", "photo-supply": "Solar photovoltaic panels, 2.5 kWp" }] });
-    expect(certificate.currentEnergyRating).toBe("D");
-    expect(certificate.potentialEnergyRating).toBe("B");
-    expect(certificate.currentEnergyEfficiency).toBe(62);
-    expect(certificate.potentialEnergyEfficiency).toBe(84);
-    expect(certificate.propertyType).toBe("House");
-    expect(certificate.builtForm).toBe("Semi-Detached");
-    expect(certificate.totalFloorAreaSqm).toBe(98.5);
-    expect(certificate.roofDescription).toContain("Pitched");
-    expect(certificate.mainheatDescription).toContain("mains gas");
-    expect(certificate.solarPvRecorded).toBe(false);
-    expect(certificate.lodgementDate).toBe("2021-04-12");
-    expect(certificate.lmkKey).toBe("LMK-2");
+  it("maps a GOV.UK search row and a certificate, including the derived potential band", () => {
+    const [first] = parseEpcSearch(SEARCH);
+    expect(first.address).toBe("2 Coopers Lane, London, SE12 0QA");
+    expect(first.currentEnergyRating).toBe("D");
+    expect(first.lmkKey).toBe("LMK-2");
+    expect(first.lodgementDate).toBe("2021-04-12");
+
+    const detailed = applyCertificateDetail(first, CERTIFICATE);
+    expect(detailed.currentEnergyEfficiency).toBe(62);
+    expect(detailed.potentialEnergyEfficiency).toBe(84);
+    expect(detailed.potentialEnergyRating).toBe("B");
+    expect(detailed.propertyType).toBe("House");
+    expect(detailed.builtForm).toBe("Semi-Detached");
+    expect(detailed.totalFloorAreaSqm).toBe(98.5);
+    expect(detailed.roofDescription).toContain("Pitched");
+    expect(detailed.mainheatDescription).toContain("mains gas");
+    expect(detailed.solarPvRecorded).toBe(false);
+
+    const withSolar = applyCertificateDetail(first, { data: { photo_supply: "Solar photovoltaic panels, 2.5 kWp", energy_rating_potential: 20 } });
+    expect(withSolar.solarPvRecorded).toBe(true);
+    expect(withSolar.potentialEnergyRating).toBe("G");
+    expect(bandFromSap(92)).toBe("A");
+    expect(bandFromSap(81)).toBe("B");
+    expect(bandFromSap(69)).toBe("C");
+    expect(bandFromSap(55)).toBe("D");
+    expect(bandFromSap(39)).toBe("E");
+    expect(bandFromSap(21)).toBe("F");
+    expect(bandFromSap(20)).toBe("G");
   });
 
   it("picks the house number and ignores a neighbour at the same postcode", () => {
-    const certificates = parseEpcPayload({
-      rows: [EPC_ROW, { ...EPC_ROW, address: "4, Coopers Lane, London, SE12 0QA", "lmk-key": "LMK-4", "current-energy-rating": "C" }],
-    });
+    const certificates = parseEpcSearch(SEARCH);
     const match = matchEpcAddress("2 Coopers Lane, London, SE12 0QA", certificates);
     expect(match?.lmkKey).toBe("LMK-2");
     expect(matchEpcAddress("9 Nowhere Street", certificates)).toBeNull();
@@ -139,8 +175,8 @@ describe("site check lookup", () => {
         body: { items: [{ label: "River Quaggy at Chinbrook" }] },
       },
       {
-        test: (url) => url.includes("epc.opendatacommunities.org"),
-        body: { rows: [EPC_ROW] },
+        test: (url) => url.includes(EPC_HOST),
+        body: SEARCH,
         onRequest: () => called.push("epc"),
       },
     ]);
@@ -160,14 +196,14 @@ describe("site check lookup", () => {
     expect(result.attribution).toContain("DLUHC");
   });
 
-  it("sends a basic credential and does not echo the token when the register fails", async () => {
+  it("sends a bearer token and does not echo it when the register fails", async () => {
     let authorization = "";
     const fetchImpl = mockFetch([
       { test: (url) => url.includes("postcodes.io"), body: { result: { latitude: 51.4, longitude: 0.02 } } },
       { test: (url) => url.includes("planning.data.gov.uk"), body: { entities: [] } },
       { test: (url) => url.includes("flood-monitoring"), body: { items: [] } },
       {
-        test: (url) => url.includes("epc.opendatacommunities.org"),
+        test: (url) => url.includes(EPC_HOST),
         status: 401,
         body: { token: TOKEN, detail: "denied" },
         onRequest: (init) => {
@@ -176,35 +212,69 @@ describe("site check lookup", () => {
       },
     ]);
 
-    const header = epcAuthorizationHeader({ EPC_API_EMAIL: "surveyor@luminasset.co.uk", EPC_API_TOKEN: TOKEN });
+    const header = epcAuthorizationHeader({ EPC_API_TOKEN: TOKEN });
     const result = await runSiteChecks(
       { postcode: "SE12 0QA", address: "2 Coopers Lane", latitude: 51.436, longitude: 0.021 },
-      { fetchImpl, env: { EPC_API_EMAIL: "surveyor@luminasset.co.uk", EPC_API_TOKEN: TOKEN }, timeoutMs: 1000 },
+      { fetchImpl, env: { EPC_API_TOKEN: TOKEN }, timeoutMs: 1000 },
     );
 
-    expect(header).toBe(`Basic ${Buffer.from(`surveyor@luminasset.co.uk:${TOKEN}`).toString("base64")}`);
+    expect(header).toBe(`Bearer ${TOKEN}`);
     expect(authorization).toBe(header);
     expect(result.epc.status).toBe("unavailable");
     expect(JSON.stringify(result)).not.toContain(TOKEN);
     expect(result.latitude).toBe(51.436);
   });
 
-  it("best-matches the selected address when the register responds", async () => {
+  it("best-matches the address and loads that certificate", async () => {
+    const requested: string[] = [];
     const fetchImpl = mockFetch([
       { test: (url) => url.includes("planning.data.gov.uk"), body: { entities: [] } },
       { test: (url) => url.includes("flood-monitoring"), body: { items: [] } },
       {
-        test: (url) => url.includes("epc.opendatacommunities.org"),
-        body: { rows: [EPC_ROW, { ...EPC_ROW, address: "6, Coopers Lane, London", "lmk-key": "LMK-6", "current-energy-rating": "E" }] },
+        test: (url) => url.includes("/api/certificate"),
+        body: CERTIFICATE,
+        onRequest: () => requested.push("certificate"),
+      },
+      {
+        test: (url) => url.includes("/api/domestic/search"),
+        body: SEARCH,
+        onRequest: (init) => {
+          requested.push(new Headers(init?.headers).get("accept") ?? "");
+        },
       },
     ]);
     const result = await runSiteChecks(
       { postcode: "SE12 0QA", address: "2 Coopers Lane, London", latitude: 51.436, longitude: 0.021 },
-      { fetchImpl, env: { EPC_API_TOKEN: "already-base64-credential" }, timeoutMs: 1000 },
+      { fetchImpl, env: { EPC_API_TOKEN: TOKEN }, timeoutMs: 1000 },
     );
+    expect(requested).toContain("application/json");
+    expect(requested).toContain("certificate");
     expect(result.epc.status).toBe("ok");
     expect(result.epc.match?.lmkKey).toBe("LMK-2");
+    expect(result.epc.match?.potentialEnergyRating).toBe("B");
+    expect(result.epc.match?.totalFloorAreaSqm).toBe(98.5);
     expect(result.epc.addresses).toHaveLength(2);
+    expect(result.epc.addresses.find((item) => item.lmkKey === "LMK-4")?.totalFloorAreaSqm).toBeNull();
+    expect(JSON.stringify(result)).not.toContain(TOKEN);
+  });
+
+  it("loads the certificate the homeowner selected", async () => {
+    const fetchImpl = mockFetch([
+      { test: (url) => url.includes("planning.data.gov.uk"), body: { entities: [] } },
+      { test: (url) => url.includes("flood-monitoring"), body: { items: [] } },
+      {
+        test: (url) => url.includes("certificate_number=LMK-4"),
+        body: { data: { current_energy_efficiency_band: "C", energy_rating_current: 71, energy_rating_potential: 85, dwelling_type: "House" } },
+      },
+      { test: (url) => url.includes("/api/domestic/search"), body: SEARCH },
+    ]);
+    const result = await runSiteChecks(
+      { postcode: "SE12 0QA", certificateNumber: "LMK-4", latitude: 51.436, longitude: 0.021 },
+      { fetchImpl, env: { EPC_API_TOKEN: TOKEN }, timeoutMs: 1000 },
+    );
+    expect(result.epc.match?.lmkKey).toBe("LMK-4");
+    expect(result.epc.match?.currentEnergyEfficiency).toBe(71);
+    expect(result.epc.match?.potentialEnergyRating).toBe("B");
   });
 
   it("keeps flood and heritage when one register times out", async () => {

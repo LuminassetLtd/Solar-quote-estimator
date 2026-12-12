@@ -44,8 +44,7 @@ Set these on the Next.js server (or your own backend), never in the app binary.
 | --- | --- | --- |
 | `GOOGLE_SOLAR_API_KEY` | empty | Empty: sample roofs, no Google spend. Set: `buildingInsights:findClosest` for the pinned latitude and longitude. |
 | `SOLAR_API_BASE_URL` | `https://solar.googleapis.com/v1` | Passed through only if you call `fetchClosestBuilding` with `baseUrl`. The route uses the default host. |
-| `EPC_API_TOKEN` | empty | Empty: EPC block returns `status: "unconfigured"` and the other checks still run. Set: domestic EPC search. Server only. Use the already-base64 Basic credential, or the raw key together with `EPC_API_EMAIL`. |
-| `EPC_API_EMAIL` | empty | When set, the server sends `Basic` of `email:EPC_API_TOKEN`. Never put either value in the browser. |
+| `EPC_API_TOKEN` | empty | Empty: EPC block returns `status: "unconfigured"` and the other checks still run. Set: Bearer token for `api.get-energy-performance-data.communities.gov.uk`. Server only. Never send it to the browser. |
 
 Enable the Solar API on the Google Cloud project, restrict the key to that API, and restrict it by server IP. The route never returns the key. Upstream errors are rewritten as `{ "error": { "code", "message" } }` and the message does not include the request URL.
 
@@ -123,7 +122,7 @@ The live client posts client credentials to `{ELECTRALINK_API_URL}{ELECTRALINK_T
 }
 ```
 
-When `EPC_API_TOKEN` is set, `epc.status` becomes `ok`, `not_found` or `unavailable`. `epc.addresses` lists the certificates at that postcode so the homeowner can pick the right one. `epc.match` is the best address match. Each certificate includes `currentEnergyRating`, `potentialEnergyRating`, `currentEnergyEfficiency`, `potentialEnergyEfficiency`, `propertyType`, `builtForm`, `totalFloorAreaSqm`, `roofDescription`, `mainheatDescription`, `photoSupply`, `solarPvRecorded`, `lodgementDate`, `lmkKey` and `address`.
+When `EPC_API_TOKEN` is set, the server calls `GET /api/domestic/search` on `https://api.get-energy-performance-data.communities.gov.uk` with `Authorization: Bearer` and `Accept: application/json`, then `GET /api/certificate?certificate_number=` for the best match or the certificate the homeowner selected. `epc.status` becomes `ok`, `not_found` or `unavailable`. `epc.addresses` lists the search results so the homeowner can pick the right one. `lmkKey` is that certificate number. `epc.match` includes the certificate detail. The potential band is taken from the certificate when present, otherwise from the potential SAP score: 92 A, 81 B, 69 C, 55 D, 39 E, 21 F, and below that G. Each certificate includes `currentEnergyRating`, `potentialEnergyRating`, `currentEnergyEfficiency`, `potentialEnergyEfficiency`, `propertyType`, `builtForm`, `totalFloorAreaSqm`, `roofDescription`, `mainheatDescription`, `photoSupply`, `solarPvRecorded`, `lodgementDate`, `lmkKey` and `address`.
 
 Heritage comes from Planning Data UK datasets for conservation areas, listed buildings (including a 30 metre buffer), national parks, Areas of Outstanding Natural Beauty and Article 4 directions. Flood zone comes from the `flood-risk-zone` dataset. An empty result is Zone 1. Nearby flood-area names come from the Environment Agency flood-monitoring API within 0.5 km. `floodZone` is `Zone 1 (Low risk)`, `Zone 2 (Medium risk)`, `Zone 3 (High risk)` or `Check manually`.
 

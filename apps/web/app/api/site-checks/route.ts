@@ -10,18 +10,14 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const postcode = url.searchParams.get("postcode") ?? "";
   const address = url.searchParams.get("address") ?? undefined;
+  const certificateNumber = url.searchParams.get("certificate") ?? undefined;
   const latitude = readCoord(url.searchParams.get("lat"));
   const longitude = readCoord(url.searchParams.get("lng"));
 
   try {
     const checks = await runSiteChecks(
-      { postcode, address, latitude, longitude },
-      {
-        env: {
-          EPC_API_TOKEN: process.env.EPC_API_TOKEN,
-          EPC_API_EMAIL: process.env.EPC_API_EMAIL,
-        },
-      },
+      { postcode, address, certificateNumber, latitude, longitude },
+      { env: { EPC_API_TOKEN: process.env.EPC_API_TOKEN } },
     );
     return Response.json(checks);
   } catch (error) {

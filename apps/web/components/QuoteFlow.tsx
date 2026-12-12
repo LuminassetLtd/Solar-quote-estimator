@@ -163,12 +163,19 @@ export function QuoteFlow() {
     });
   }
 
-  async function loadSiteChecks(params: { postcode: string; address?: string; latitude?: number; longitude?: number }) {
+  async function loadSiteChecks(params: {
+    postcode: string;
+    address?: string;
+    latitude?: number;
+    longitude?: number;
+    certificateNumber?: string;
+  }) {
     const requestId = siteRequest.current + 1;
     siteRequest.current = requestId;
     setSiteChecksPending(true);
     const query = new URLSearchParams({ postcode: params.postcode });
     if (params.address) query.set("address", params.address);
+    if (params.certificateNumber) query.set("certificate", params.certificateNumber);
     if (typeof params.latitude === "number") query.set("lat", String(params.latitude));
     if (typeof params.longitude === "number") query.set("lng", String(params.longitude));
     try {
@@ -177,7 +184,7 @@ export function QuoteFlow() {
       if (requestId !== siteRequest.current) return;
       if (!response.ok || !json.epc || !json.heritage || !json.flood) return;
       setSiteChecks(json);
-      setEpcLmk(null);
+      setEpcLmk(json.epc.match?.lmkKey ?? null);
     } catch {
       if (requestId === siteRequest.current) setSiteChecks(null);
     } finally {
@@ -239,7 +246,22 @@ export function QuoteFlow() {
   }
 
   const siteChecksCard = (
-    <SiteChecksCard checks={siteChecks} pending={siteChecksPending} selectedLmk={epcLmk} onSelectLmk={setEpcLmk} />
+    <SiteChecksCard
+      checks={siteChecks}
+      pending={siteChecksPending}
+      selectedLmk={epcLmk}
+      onSelectLmk={(lmk) => {
+        setEpcLmk(lmk || null);
+        if (!address || !lmk) return;
+        void loadSiteChecks({
+          postcode: address.postcode,
+          address: address.label,
+          latitude: address.latitude,
+          longitude: address.longitude,
+          certificateNumber: lmk,
+        });
+      }}
+    />
   );
 
   const showSave = step === "estimate" && (saveForced || (saveReady && !saveDismissed));

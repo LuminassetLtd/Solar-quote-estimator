@@ -86,9 +86,59 @@ export function displayedEpc(epc: EpcSection, selectedLmk: string | null): EpcCe
   return epc.addresses.length === 1 ? epc.addresses[0] : null;
 }
 
-export function parseEpcPayload(payload: unknown): EpcCertificate[] {
-  const rows = epcRows(payload);
-  return rows.map(parseEpcRow).filter((row) => row.address || row.lmkKey);
+/** SAP score to an A–G band, using the domestic EPC thresholds. */
+export function bandFromSap(score: number | null): string | null {
+  if (score === null || !Number.isFinite(score)) return null;
+  if (score >= 92) return "A";
+  if (score >= 81) return "B";
+  if (score >= 69) return "C";
+  if (score >= 55) return "D";
+  if (score >= 39) return "E";
+  if (score >= 21) return "F";
+  return "G";
+}
+
+/** Postcode search from the GOV.UK energy performance data API. */
+export function parseEpcSearch(payload: unknown): EpcCertificate[] {
+  return epcRows(payload).map(parseSearchRow).filter((row) => row.address || row.lmkKey);
+}
+
+/** Fill roof, heating, solar and both ratings from one certificate payload. */
+export function applyCertificateDetail(base: EpcCertificate, payload: unknown): EpcCertificate {
+  const data = certificateData(payload);
+  if (!data) return base;
+  const currentSap = numberField(data, ["energy_rating_current", "current_energy_efficiency", "currentEnergyEfficiency"]);
+  const potentialSap = numberField(data, ["energy_rating_potential", "potential_energy_efficiency", "potentialEnergyEfficiency"]);
+  const photoSupply =
+    stringField(data, ["photo_supply", "photo-supply", "photoSupply", "solar_photovoltaic", "solar_pv", "photovoltaic_supply"]) ??
+    base.photoSupply;
+  const currentBand =
+    rating(stringField(data, ["current_energy_efficiency_band", "current-energy-rating", "currentEnergyEfficiencyBand"])) ??
+    bandFromSap(currentSap) ??
+    base.currentEnergyRating;
+  const potentialBand =
+    rating(stringField(data, ["potential_energy_efficiency_band", "potential-energy-rating", "potentialEnergyEfficiencyBand"])) ??
+    bandFromSap(potentialSap) ??
+    base.potentialEnergyRating;
+  return {
+    ...base,
+    currentEnergyRating: currentBand,
+    potentialEnergyRating: potentialBand,
+    currentEnergyEfficiency: currentSap ?? base.currentEnergyEfficiency,
+    potentialEnergyEfficiency: potentialSap ?? base.potentialEnergyEfficiency,
+    propertyType: stringField(data, ["dwelling_type", "property_type", "property-type", "propertyType"]) ?? base.propertyType,
+    builtForm: stringField(data, ["built_form", "built-form", "builtForm"]) ?? base.builtForm,
+    totalFloorAreaSqm: numberField(data, ["total_floor_area", "total-floor-area", "totalFloorArea"]) ?? base.totalFloorAreaSqm,
+    roofDescription: stringField(data, ["roof_description", "roof-description", "roofDescription", "roof"]) ?? base.roofDescription,
+    mainheatDescription:
+      stringField(data, ["mainheat_description", "mainheat-description", "main_heating_description", "mainheatDescription"]) ??
+      base.mainheatDescription,
+    photoSupply,
+    solarPvRecorded: solarRecorded(photoSupply, data),
+    lodgementDate:
+      stringField(data, ["registration_date", "registrationDate", "lodgement_date", "lodgement-date"]) ?? base.lodgementDate,
+    lmkKey: stringField(data, ["certificate_number", "certificateNumber", "lmk_key", "lmk-key"]) ?? base.lmkKey,
+  };
 }
 
 export function matchEpcAddress(address: string, certificates: EpcCertificate[]): EpcCertificate | null {
@@ -238,33 +288,51 @@ function floodAreaNames(payload: unknown): string[] {
 }
 
 function epcRows(payload: unknown): Record<string, unknown>[] {
+  if (Array.isArray(payload)) return payload.filter(isRecord);
   if (!isRecord(payload)) return [];
-  const rows = payload.rows ?? payload.results ?? payload.data;
+  const rows = payload.data ?? payload.rows ?? payload.results;
   if (!Array.isArray(rows)) return [];
   return rows.filter(isRecord);
 }
 
-function parseEpcRow(row: Record<string, unknown>): EpcCertificate {
-  const photoSupply = stringField(row, ["photo-supply", "photo_supply", "photoSupply"]);
-  const address =
-    stringField(row, ["address", "address1"]) ??
-    joinAddress(row);
+function certificateData(payload: unknown): Record<string, unknown> | null {
+  if (!isRecord(payload)) return null;
+  if (isRecord(payload.data)) return payload.data;
+  if (typeof payload.energy_rating_current === "number" || typeof payload.energy_rating_potential === "number") return payload;
+  return null;
+}
+
+function parseSearchRow(row: Record<string, unknown>): EpcCertificate {
+  const address = searchAddress(row);
   return {
-    currentEnergyRating: rating(stringField(row, ["current-energy-rating", "current_energy_rating", "currentEnergyRating"])),
-    potentialEnergyRating: rating(stringField(row, ["potential-energy-rating", "potential_energy_rating", "potentialEnergyRating"])),
-    currentEnergyEfficiency: numberField(row, ["current-energy-efficiency", "current_energy_efficiency", "currentEnergyEfficiency"]),
-    potentialEnergyEfficiency: numberField(row, ["potential-energy-efficiency", "potential_energy_efficiency", "potentialEnergyEfficiency"]),
-    propertyType: stringField(row, ["property-type", "property_type", "propertyType"]),
-    builtForm: stringField(row, ["built-form", "built_form", "builtForm"]),
-    totalFloorAreaSqm: numberField(row, ["total-floor-area", "total_floor_area", "totalFloorAreaSqm"]),
-    roofDescription: stringField(row, ["roof-description", "roof_description", "roofDescription"]),
-    mainheatDescription: stringField(row, ["mainheat-description", "mainheat_description", "mainheatDescription"]),
-    photoSupply,
-    solarPvRecorded: solarPvRecorded(photoSupply),
-    lodgementDate: stringField(row, ["lodgement-date", "lodgement_date", "lodgementDate"]),
-    lmkKey: stringField(row, ["lmk-key", "lmk_key", "lmkKey"]),
+    currentEnergyRating: rating(stringField(row, ["currentEnergyEfficiencyBand", "current_energy_efficiency_band"])),
+    potentialEnergyRating: null,
+    currentEnergyEfficiency: null,
+    potentialEnergyEfficiency: null,
+    propertyType: null,
+    builtForm: null,
+    totalFloorAreaSqm: null,
+    roofDescription: null,
+    mainheatDescription: null,
+    photoSupply: null,
+    solarPvRecorded: false,
+    lodgementDate: stringField(row, ["registrationDate", "registration_date"]),
+    lmkKey: stringField(row, ["certificateNumber", "certificate_number"]),
     address,
   };
+}
+
+function searchAddress(row: Record<string, unknown>): string | null {
+  const parts = ["addressLine1", "addressLine2", "addressLine3", "addressLine4", "postTown", "postcode"]
+    .map((key) => stringField(row, [key]))
+    .filter((part): part is string => Boolean(part));
+  return parts.length > 0 ? parts.join(", ") : stringField(row, ["address"]);
+}
+
+function solarRecorded(photoSupply: string | null, data: Record<string, unknown>): boolean {
+  if (solarPvRecorded(photoSupply)) return true;
+  const flag = stringField(data, ["solar_water_heating_flag", "photovoltaic_supply"]);
+  return solarPvRecorded(flag);
 }
 
 function solarPvRecorded(photoSupply: string | null): boolean {
@@ -280,13 +348,6 @@ function rating(value: string | null): string | null {
   if (!value) return null;
   const letter = value.trim().toUpperCase().slice(0, 1);
   return letter >= "A" && letter <= "G" ? letter : null;
-}
-
-function joinAddress(row: Record<string, unknown>): string | null {
-  const parts = ["address1", "address2", "address3", "postcode"]
-    .map((key) => stringField(row, [key]))
-    .filter((part): part is string => Boolean(part));
-  return parts.length > 0 ? parts.join(", ") : null;
 }
 
 function addressScore(query: string, candidate: string): number {
