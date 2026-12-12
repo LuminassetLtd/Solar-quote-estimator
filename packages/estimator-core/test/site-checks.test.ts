@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { EstimatorError } from "../src/errors.js";
 import { epcAuthorizationHeader, runSiteChecks } from "../src/site/lookup.js";
 import {
@@ -198,6 +198,11 @@ describe("site check lookup", () => {
 
   it("sends a bearer token and does not echo it when the register fails", async () => {
     let authorization = "";
+    let userAgent = "";
+    const errors: unknown[][] = [];
+    const errorSpy = vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+      errors.push(args);
+    });
     const fetchImpl = mockFetch([
       { test: (url) => url.includes("postcodes.io"), body: { result: { latitude: 51.4, longitude: 0.02 } } },
       { test: (url) => url.includes("planning.data.gov.uk"), body: { entities: [] } },
@@ -207,7 +212,9 @@ describe("site check lookup", () => {
         status: 401,
         body: { token: TOKEN, detail: "denied" },
         onRequest: (init) => {
-          authorization = new Headers(init?.headers).get("authorization") ?? "";
+          const headers = new Headers(init?.headers);
+          authorization = headers.get("authorization") ?? "";
+          userAgent = headers.get("user-agent") ?? "";
         },
       },
     ]);
@@ -220,9 +227,14 @@ describe("site check lookup", () => {
 
     expect(header).toBe(`Bearer ${TOKEN}`);
     expect(authorization).toBe(header);
+    expect(userAgent).toBe("LuminAsset-SiteChecks/1.0");
     expect(result.epc.status).toBe("unavailable");
     expect(JSON.stringify(result)).not.toContain(TOKEN);
+    expect(errors.some((args) => args[0] === "[site-checks] EPC fetch failed" && JSON.stringify(args[1]) === JSON.stringify({ status: 401 }))).toBe(true);
+    expect(JSON.stringify(errors)).not.toContain(TOKEN);
+    expect(JSON.stringify(errors)).not.toContain("Authorization");
     expect(result.latitude).toBe(51.436);
+    errorSpy.mockRestore();
   });
 
   it("best-matches the address and loads that certificate", async () => {
@@ -239,7 +251,9 @@ describe("site check lookup", () => {
         test: (url) => url.includes("/api/domestic/search"),
         body: SEARCH,
         onRequest: (init) => {
-          requested.push(new Headers(init?.headers).get("accept") ?? "");
+          const headers = new Headers(init?.headers);
+          requested.push(headers.get("accept") ?? "");
+          requested.push(headers.get("user-agent") ?? "");
         },
       },
     ]);
@@ -248,6 +262,7 @@ describe("site check lookup", () => {
       { fetchImpl, env: { EPC_API_TOKEN: TOKEN }, timeoutMs: 1000 },
     );
     expect(requested).toContain("application/json");
+    expect(requested).toContain("LuminAsset-SiteChecks/1.0");
     expect(requested).toContain("certificate");
     expect(result.epc.status).toBe("ok");
     expect(result.epc.match?.lmkKey).toBe("LMK-2");

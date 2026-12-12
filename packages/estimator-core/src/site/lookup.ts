@@ -98,11 +98,15 @@ async function loadEpc(
 ): Promise<EpcSection> {
   const authorization = epcAuthorizationHeader(env);
   if (!authorization) return emptyEpc("unconfigured", EPC_UNCONFIGURED_NOTE);
-  const headers = { accept: "application/json", authorization };
+  const headers = {
+    accept: "application/json",
+    authorization,
+    "user-agent": "LuminAsset-SiteChecks/1.0",
+  };
   try {
     const searchUrl = new URL(`${EPC_API}/api/domestic/search`);
     searchUrl.searchParams.set("postcode", postcode);
-    const payload = await fetchJson(fetchImpl, searchUrl, timeoutMs, headers);
+    const payload = await fetchEpcJson(fetchImpl, searchUrl, timeoutMs, headers);
     const addresses = parseEpcSearch(payload);
     if (addresses.length === 0) return emptyEpc("not_found", "No domestic EPC was found for this postcode.");
     const picked =
@@ -133,7 +137,7 @@ async function withCertificateDetail(
   try {
     const url = new URL(`${EPC_API}/api/certificate`);
     url.searchParams.set("certificate_number", certificate.lmkKey);
-    const payload = await fetchJson(fetchImpl, url, timeoutMs, headers);
+    const payload = await fetchEpcJson(fetchImpl, url, timeoutMs, headers);
     return applyCertificateDetail(certificate, payload);
   } catch {
     return certificate;
@@ -206,6 +210,34 @@ function planningUrl(geometry: string, datasets: string[], limit: number): URL {
   for (const dataset of datasets) url.searchParams.append("dataset", dataset);
   url.searchParams.set("limit", String(limit));
   return url;
+}
+
+async function fetchEpcJson(
+  fetchImpl: typeof fetch,
+  url: URL,
+  timeoutMs: number,
+  headers: Record<string, string>,
+): Promise<unknown> {
+  let response: Response;
+  try {
+    response = await fetchImpl(url, {
+      headers,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch {
+    console.error("[site-checks] EPC fetch failed", { status: null });
+    throw new Error("EPC register did not respond.");
+  }
+  if (!response.ok) {
+    console.error("[site-checks] EPC fetch failed", { status: response.status });
+    throw new Error(`EPC register returned ${response.status}.`);
+  }
+  try {
+    return await response.json();
+  } catch {
+    console.error("[site-checks] EPC fetch failed", { status: response.status });
+    throw new Error("EPC register returned a response we could not read.");
+  }
 }
 
 async function fetchJson(
