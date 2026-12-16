@@ -72,7 +72,7 @@ Suggested yearly use in live solar mode is 3,700 kWh and 3 bedrooms, because the
 }
 ```
 
-`source` is `electralink_mock` until `ELECTRALINK_ENABLED=true` and the client id, secret, and API URL are set. Then it is `electralink_live`. Demo postcodes `SE12 0QA`, `ME14 4HH`, and `ME14 5DY` return sample readings at no cost.
+`source` is `electralink_mock` until `ELECTRALINK_ENABLED=true` and the domestic QuoteRight base, api key, and password are set. Then it is `electralink_live`. Demo postcodes `SE12 0QA`, `ME14 4HH`, and `ME14 5DY` return sample readings at no cost. A live lookup costs about £1.14 and runs only after the consent tick and, by default, an email.
 
 Rules Hotshot must keep:
 
@@ -84,7 +84,15 @@ Rules Hotshot must keep:
 
 `GET /api/usage/electralink` returns `{ requireEmail, source, lookupPricePence }` and does not call ElectraLink.
 
-The live client posts client credentials to `{ELECTRALINK_API_URL}{ELECTRALINK_TOKEN_PATH}` (default `/oauth/token`) and then posts `{ postcode, address }` to `{ELECTRALINK_API_URL}{ELECTRALINK_EAC_PATH}` (default `/quoteright/v1/consumption`). Point those paths at the QuoteRight contract you signed. The adapter reads `eac_kwh` (or `eac` / `estimated_annual_consumption`), `meter_type`, and `mpan`, then discards the raw payload.
+Live mode does not use OAuth. Every call sends two server-only headers, `api-key` (`ELECTRALINK_NHH_API_KEY`) and `api-password` (`ELECTRALINK_NHH_PASSWORD`). `ELECTRALINK_BASE` is the production host `https://api.electralink.co.uk/v1/`. A base without `/v1` has that suffix added once. Optional `ELECTRALINK_HH_API_KEY` and `ELECTRALINK_HH_PASSWORD` are Quote Right Plus half-hourly credentials and are not used by this lookup.
+
+The flow is two GETs, and only after consent:
+
+1. `GET {base}/encmpanpostcodesearch?postcode=` returns `{ address, mpan }`. The `mpan` value is an encrypted token.
+2. A fixed string rule matches `addressLabel`: the house number, or otherwise the property name, as a whole word. The shortest address that starts with that token wins. A tie or no match returns an error and does not call the consumption endpoint.
+3. `GET {base}/encmpaneacfulltpr?mpan=` reads `total_eac`. That becomes `eacKwh`, rounded. A null or non-positive figure returns an error so the homeowner can type a bill figure. More than one entry in `tpr_data` is `economy_7`. One register is `single_rate`, or `smart` only when the `et` text says smart. The plaintext meter number is masked to the last four digits and then discarded.
+
+Do not log the raw payload, the request URL, the encrypted token, or the full meter number. Error text is status and a fixed sentence only.
 
 ## Site and property checks
 

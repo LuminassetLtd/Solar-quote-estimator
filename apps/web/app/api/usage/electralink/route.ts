@@ -29,11 +29,11 @@ export async function POST(request: Request) {
   try {
     if (liveEnabled()) {
       const result = await fetchElectraLinkUsage(input, {
-        apiUrl: requiredEnv("ELECTRALINK_API_URL"),
-        clientId: requiredEnv("ELECTRALINK_CLIENT_ID"),
-        clientSecret: requiredEnv("ELECTRALINK_CLIENT_SECRET"),
-        tokenPath: process.env.ELECTRALINK_TOKEN_PATH,
-        eacPath: process.env.ELECTRALINK_EAC_PATH,
+        baseUrl: requiredEnv("ELECTRALINK_BASE"),
+        apiKey: requiredEnv("ELECTRALINK_NHH_API_KEY"),
+        apiPassword: requiredEnv("ELECTRALINK_NHH_PASSWORD"),
+        hhApiKey: optionalEnv("ELECTRALINK_HH_API_KEY"),
+        hhApiPassword: optionalEnv("ELECTRALINK_HH_PASSWORD"),
       });
       return Response.json(result);
     }
@@ -54,9 +54,14 @@ function liveEnabled(): boolean {
 }
 
 function requiredEnv(name: string): string {
-  const value = process.env[name]?.trim();
+  const value = optionalEnv(name);
   if (!value) {
     throw new EstimatorError("USAGE_CONFIG", `${name} is not set on the server.`);
   }
   return value;
+}
+
+function optionalEnv(name: string): string | undefined {
+  const value = process.env[name]?.trim();
+  return value ? value : undefined;
 }
