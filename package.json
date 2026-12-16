@@ -1,0 +1,20 @@
+{
+  "name": "luminasset-solar-quote-estimator",
+  "private": true,
+  "version": "1.0.0",
+  "description": "LuminAsset AI solar quote estimator for Hotshot Labs and LuminAsset App v2.",
+  "engines": {
+    "node": ">=20"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run build -w @luminasset/estimator-core && npm run dev -w @luminasset/web",
+    "build": "npm run build -w @luminasset/estimator-core && npm run build -w @luminasset/web",
+    "typecheck": "npm run typecheck -w @luminasset/estimator-core && npm run build -w @luminasset/estimator-core && npm run typecheck -w @luminasset/web",
+    "test": "npm run test -w @luminasset/estimator-core",
+    "start": "npm run start -w @luminasset/web"
+  }
+}
